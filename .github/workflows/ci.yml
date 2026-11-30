@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
       - name: Install sokol system libs (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -112,7 +112,7 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
 
       # The desktop gamepad source (labelle-sdl-gamepad) links SDL2; the sokol
       # desktop input path links it on macOS too.
@@ -197,7 +197,7 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
 
       # The desktop gamepad source (labelle-sdl-gamepad) links SDL2; the sokol
       # desktop input path links it on macOS too.
@@ -293,7 +293,7 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
 
       - name: Set up Android NDK
         id: ndk
@@ -365,7 +365,7 @@ jobs:
           persist-credentials: false
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
       - uses: nttld/setup-ndk@v1
         id: ndk
         with:
@@ -449,7 +449,7 @@ jobs:
           persist-credentials: false
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
       - name: Show the Xcode toolchain
         run: |
           set -euo pipefail
