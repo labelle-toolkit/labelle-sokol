@@ -181,16 +181,21 @@ pub fn selectIosTarget(device_mode: bool, host_arch: std.Target.Cpu.Arch) IosTar
 /// Returns null when Xcode/xcrun is unavailable so the caller can panic with a
 /// readable message.
 fn getIosSdkPath(b: *std.Build, sdk_name: []const u8) ?[]const u8 {
-    // Zig 0.16 removed `std.process.Child.run`; `std.Build.runAllowFail` is the
-    // build-time subprocess helper. It captures stdout and returns
-    // `error.ExitCodeFailure` on a non-zero exit, so a single `catch return null`
-    // covers spawn/read/exit-code failures (xcrun missing, no SDK, etc.).
-    var code: u8 = undefined;
-    const stdout = b.runAllowFail(
+    // `std.Build.runFallible` is the build-time subprocess helper: it captures
+    // stdout and reports spawn / exit-code / crash failures as tags, all of
+    // which mean "no SDK" here (xcrun missing, no such SDK, etc.).
+    //
+    // The answer depends on the selected Xcode, which is not part of Zig 0.17's
+    // configure cache key (see the section comment on `configureEnv`), so an
+    // iOS configure is never cached.
+    b.graph.poisonCache();
+    const stdout = switch (b.runFallible(
         &.{ "xcrun", "--sdk", sdk_name, "--show-sdk-path" },
-        &code,
-        .ignore,
-    ) catch return null;
+        .{ .stderr_behavior = .ignore },
+    )) {
+        .success => |out| out,
+        .spawn_failed, .bad_exit_code, .crashed => return null,
+    };
     defer b.allocator.free(stdout);
     const path = std.mem.trim(u8, stdout, &std.ascii.whitespace);
     if (path.len == 0) return null;
@@ -245,7 +250,7 @@ pub const HookContext = struct {
     root_module: *std.Build.Module,
     root_artifact: *std.Build.Step.Compile,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     platform: Platform,
     ios_sdk_path: ?[]const u8,
     android_target_sdk: ?u32,
@@ -275,36 +280,97 @@ pub fn libcTxt(
     sys_include_dir: []const u8,
     crt_dir: []const u8,
 ) ![]u8 {
-    return std.mem.concat(allocator, u8, &.{
-        "include_dir=",     include_dir,           "\n",
-        "sys_include_dir=", sys_include_dir,       "\n",
-        "crt_dir=",         crt_dir,               "\n",
-        "msvc_lib_dir=\n",  "kernel32_lib_dir=\n", "gcc_dir=\n",
+    // Zig 0.17: `gcc_dir` is now `cc_dir` and may not be empty on a Linux
+    // target. It is where crtbegin/crtend are looked up; the NDK keeps those
+    // in the per-API lib dir, i.e. `crt_dir`.
+    return libcTxtBody(allocator, .{
+        .include_dir = include_dir,
+        .sys_include_dir = sys_include_dir,
+        .crt_dir = crt_dir,
+        .cc_dir = crt_dir,
     });
 }
 
-/// iOS libc.txt body: the SDK's `usr/include` as both include dirs and its
-/// `usr/lib` as the crt dir. Caller owns the returned slice.
+/// Every key Zig 0.17's libc.txt parser knows. ALL of them must be present in
+/// the file (a missing key is `error.ParseError`, "missing field"), including
+/// `darwin_sdk_dir`, which is new in 0.17 and may be empty only off Darwin.
+const LibcFields = struct {
+    include_dir: []const u8,
+    sys_include_dir: []const u8,
+    crt_dir: []const u8,
+    cc_dir: []const u8 = "",
+    darwin_sdk_dir: []const u8 = "",
+};
+
+fn libcTxtBody(allocator: std.mem.Allocator, f: LibcFields) ![]u8 {
+    return std.mem.concat(allocator, u8, &.{
+        "include_dir=",     f.include_dir,         "\n",
+        "sys_include_dir=", f.sys_include_dir,     "\n",
+        "crt_dir=",         f.crt_dir,             "\n",
+        "cc_dir=",          f.cc_dir,              "\n",
+        "msvc_lib_dir=\n",  "kernel32_lib_dir=\n", "darwin_sdk_dir=",
+        f.darwin_sdk_dir,   "\n",
+    });
+}
+
+/// iOS libc.txt body: the SDK's `usr/include` as both include dirs, its
+/// `usr/lib` as the crt dir and the SDK root as `darwin_sdk_dir`, which Zig
+/// 0.17 requires on a Darwin target and takes the sysroot + framework dir
+/// from (0.16 derived them from `sys_include_dir`). Caller owns the returned
+/// slice.
 fn iosLibcTxt(b: *std.Build, sdk_path: []const u8) ![]u8 {
-    const include_dir = b.pathJoin(&.{ sdk_path, "usr", "include" });
-    const crt_dir = b.pathJoin(&.{ sdk_path, "usr", "lib" });
-    return libcTxt(b.allocator, include_dir, include_dir, crt_dir);
+    return iosLibcTxtBody(b.allocator, sdk_path);
+}
+
+fn iosLibcTxtBody(allocator: std.mem.Allocator, sdk_path: []const u8) ![]u8 {
+    const include_dir = try std.fs.path.join(allocator, &.{ sdk_path, "usr", "include" });
+    defer allocator.free(include_dir);
+    const crt_dir = try std.fs.path.join(allocator, &.{ sdk_path, "usr", "lib" });
+    defer allocator.free(crt_dir);
+    return libcTxtBody(allocator, .{
+        .include_dir = include_dir,
+        .sys_include_dir = include_dir,
+        .crt_dir = crt_dir,
+        .darwin_sdk_dir = sdk_path,
+    });
+}
+
+// ── Configure-time host lookups under Zig 0.17 ─────────────────────────────
+//
+// `zig build` now caches the result of running build(): the configure cache
+// key is the `-D` options and the target. The environment is NOT in it, and
+// neither is any file build() looks at unless it is declared
+// (`b.dependOnFileMetadata` and friends). The declared forms fail the
+// configure with `FileSystemFailure` when the path does not exist, so they
+// cannot back an "is it there?" probe, and there is no declaration for an
+// environment variable at all. Every lookup below therefore poisons the
+// configure cache: build() then runs on each `zig build`, as it did on 0.16,
+// instead of replaying a graph decided under another environment.
+
+/// An environment variable the configure logic branches on.
+fn configureEnv(b: *std.Build, key: []const u8) ?[]const u8 {
+    b.graph.poisonCache();
+    return b.graph.environ_map.get(key);
+}
+
+/// Whether a host path exists, asked at configure time.
+fn configurePathExists(b: *std.Build, path: []const u8) bool {
+    b.graph.poisonCache();
+    return if (std.Io.Dir.cwd().access(b.graph.io, path, .{})) |_| true else |_| false;
 }
 
 /// Detect the Android NDK sysroot. Mirrors the enum path's `header_android` so the
-/// residual behaves identically — env lookups go through `b.graph.environ_map`, FS
-/// probes through `std.Io.Dir.cwd().access(io, ...)` (Zig 0.16 removed the older
-/// APIs).
+/// residual behaves identically: `ANDROID_NDK_HOME`, else the greatest
+/// `ANDROID_HOME/ndk/<version>` that has a sysroot. Environment and filesystem
+/// are read at configure time (see the section comment above).
 fn getAndroidNdkSysroot(b: *std.Build) ?[]const u8 {
-    const io = b.graph.io;
-    if (b.graph.environ_map.get("ANDROID_NDK_HOME")) |ndk_home| {
+    if (configureEnv(b, "ANDROID_NDK_HOME")) |ndk_home| {
         const sysroot = b.pathJoin(&.{ ndk_home, "toolchains", "llvm", "prebuilt", ndkHostTag(), "sysroot" });
-        if (std.Io.Dir.cwd().access(io, sysroot, .{})) |_| {
-            return sysroot;
-        } else |_| {}
+        if (configurePathExists(b, sysroot)) return sysroot;
     }
-    if (b.graph.environ_map.get("ANDROID_HOME")) |home| {
+    if (configureEnv(b, "ANDROID_HOME")) |home| {
         const ndk_dir = b.pathJoin(&.{ home, "ndk" });
+        const io = b.graph.io;
         var dir = std.Io.Dir.cwd().openDir(io, ndk_dir, .{ .iterate = true }) catch return null;
         defer dir.close(io);
         // Collect every version dir together with WHETHER it actually has a
@@ -322,7 +388,7 @@ fn getAndroidNdkSysroot(b: *std.Build) ?[]const u8 {
             if (entry.kind != .directory) continue;
             const name = b.allocator.dupe(u8, entry.name) catch continue;
             const sysroot = b.pathJoin(&.{ ndk_dir, name, "toolchains", "llvm", "prebuilt", ndkHostTag(), "sysroot" });
-            const has_sysroot = if (std.Io.Dir.cwd().access(io, sysroot, .{})) |_| true else |_| false;
+            const has_sysroot = configurePathExists(b, sysroot);
             candidates.append(b.allocator, .{ .name = name, .has_sysroot = has_sysroot }) catch {
                 b.allocator.free(name);
                 continue;
@@ -357,7 +423,7 @@ fn selectGreatestValidNdk(candidates: []const NdkCandidate) ?[]const u8 {
 }
 
 fn ndkHostTag() []const u8 {
-    return switch (builtin.os.tag) {
+    return switch (builtin.target.os.tag) {
         .linux => "linux-x86_64",
         .macos => "darwin-x86_64",
         .windows => "windows-x86_64",
@@ -384,10 +450,10 @@ fn ndkHostTag() []const u8 {
 pub const wasm_stack_size_arg = "-sSTACK_SIZE=512KB";
 
 /// Options for `emLinkStep` — the subset of sokol-zig's `EmLinkOptions` the wasm
-/// residual sets. Uses only `std.Build`/`std.builtin` types so the hook stays
+/// residual sets. Uses only `std.Build`/`std.lang` types so the hook stays
 /// provider-import-free.
 pub const EmLinkOptions = struct {
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     /// The Zig code compiled to a static lib that emcc links into the module.
     lib_main: *std.Build.Step.Compile,
     /// The emsdk dependency, resolved by the caller via `b.dependency("emsdk", .{})`.
@@ -430,13 +496,13 @@ fn emTool(b: *std.Build, emsdk: *std.Build.Dependency, tool: []const u8) std.Bui
         b: *std.Build,
 
         fn exists(self: @This(), path: []const u8) bool {
-            return if (std.Io.Dir.cwd().access(self.b.graph.io, path, .{})) |_| true else |_| false;
+            return configurePathExists(self.b, path);
         }
     };
     // Emscripten's Windows wrapper is the executable tool on that platform.
-    const actual_tool = if (builtin.os.tag == .windows) b.fmt("{s}.bat", .{tool}) else tool;
-    switch (emToolPath(b.allocator, b.graph.environ_map.get("EMSDK"), actual_tool, BuildFs{ .b = b })) {
-        .managed => |abs| return .{ .cwd_relative = abs },
+    const actual_tool = if (builtin.target.os.tag == .windows) b.fmt("{s}.bat", .{tool}) else tool;
+    switch (emToolPath(b.allocator, configureEnv(b, "EMSDK"), actual_tool, BuildFs{ .b = b })) {
+        .managed => |abs| return b.graph.cwdRelativePath(abs),
         .dep => return emsdk.path(b.fmt("upstream/emscripten/{s}", .{actual_tool})),
     }
 }
@@ -447,14 +513,13 @@ fn emTool(b: *std.Build, emsdk: *std.Build.Dependency, tool: []const u8) std.Bui
 /// module and installs them under `web/`. Returns the install step so the caller
 /// can wire it into `b.getInstallStep()` + the run step.
 pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) *std.Build.Step.InstallDir {
-    // Pass emcc as a LazyPath via addFileArg so the emsdk path resolves lazily at
-    // step-execution time — NOT eagerly at build-configuration time. Calling
-    // `.getPath(b)` here would force resolution during configure and break lazy
-    // evaluation. `Run.create` + `addFileArg` is the lazy-safe form; the step name
-    // "emcc" also hides the resolved path in the log.
+    // Pass emcc as a LazyPath argument so the emsdk path resolves at
+    // step-execution time (Zig 0.17 has no configure-time `getPath` at all).
+    // `Run.create` + `addFileArg2` is that form; the step name "emcc" also
+    // hides the resolved path in the log.
     const emcc = std.Build.Step.Run.create(b, "emcc");
-    emcc.addFileArg(emTool(b, options.emsdk, "emcc"));
-    if (options.optimize == .Debug) {
+    emcc.addFileArg2(emTool(b, options.emsdk, "emcc"), .{});
+    if (options.optimize == .debug) {
         emcc.addArgs(&.{ "-Og", "-sSAFE_HEAP=1", "-sSTACK_OVERFLOW_CHECK=1" });
     } else {
         // Non-Debug: optimize. Emscripten DEFAULTS assertions off (ASSERTIONS=0)
@@ -462,12 +527,12 @@ pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) *std.Build.Step.Install
         // build) requires setting -sASSERTIONS=1 EXPLICITLY — merely omitting
         // -sASSERTIONS=0 would still leave them off. ReleaseFast/ReleaseSmall
         // disable them for the fastest/smallest builds.
-        if (options.optimize == .ReleaseSafe) {
+        if (options.optimize == .safe) {
             emcc.addArg("-sASSERTIONS=1");
         } else {
             emcc.addArg("-sASSERTIONS=0");
         }
-        if (options.optimize == .ReleaseSmall) {
+        if (options.optimize == .small) {
             emcc.addArg("-Oz");
         } else {
             emcc.addArg("-O3");
@@ -478,17 +543,17 @@ pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) *std.Build.Step.Install
     if (options.use_webgl2) emcc.addArg("-sUSE_WEBGL2=1");
     if (!options.use_filesystem) emcc.addArg("-sNO_FILESYSTEM=1");
     if (options.shell_file_path) |shell_file_path| {
-        emcc.addPrefixedFileArg("--shell-file=", shell_file_path);
+        emcc.addFileArg2(shell_file_path, .{ .prefix = "--shell-file=" });
     }
     for (options.extra_args) |arg| emcc.addArg(arg);
 
     // The main lib, then every static-lib dependency (e.g. sokol_clib).
-    emcc.addArtifactArg(options.lib_main);
+    emcc.addArtifactArg2(options.lib_main, .{});
     for (options.lib_main.getCompileDependencies(false)) |item| {
-        if (item.kind == .lib) emcc.addArtifactArg(item);
+        if (item.kind == .lib) emcc.addArtifactArg2(item, .{});
     }
     emcc.addArg("-o");
-    const out_file = emcc.addOutputFileArg(b.fmt("{s}.html", .{options.lib_main.name}));
+    const out_file = emcc.addOutputFileArg2(b.fmt("{s}.html", .{options.lib_main.name}), .{});
 
     // emcc emits 3 files (.html/.wasm/.js) into out_file's dir → install to web/.
     const install = b.addInstallDirectory(.{
@@ -529,7 +594,7 @@ pub fn unifyOntoPluginInstance(
     const one = root.import_table.get(plugin_alias) orelse return null;
     if (!isInstance(one)) return null;
 
-    var order: std.ArrayListUnmanaged(*M) = .empty;
+    var order: std.ArrayList(*M) = .empty;
     defer order.deinit(gpa);
     var seen: std.AutoHashMapUnmanaged(*M, void) = .empty;
     defer seen.deinit(gpa);
@@ -584,11 +649,11 @@ pub fn post_wire(b: *std.Build, ctx: HookContext) void {
             // C header include paths on the sokol_clib archive (the .pic on it is
             // set declaratively by the assembler).
             const clib = ctx.backend_dep.artifact("sokol_clib");
-            clib.root_module.addSystemIncludePath(.{ .cwd_relative = include_dir });
-            clib.root_module.addSystemIncludePath(.{ .cwd_relative = sys_include_dir });
+            clib.root_module.addSystemIncludePath(b.graph.cwdRelativePath(include_dir));
+            clib.root_module.addSystemIncludePath(b.graph.cwdRelativePath(sys_include_dir));
 
             // Per-API NDK library path + libc.txt on the .so root.
-            ctx.root_artifact.root_module.addLibraryPath(.{ .cwd_relative = crt_dir });
+            ctx.root_artifact.root_module.addLibraryPath(b.graph.cwdRelativePath(crt_dir));
             const libc_content = libcTxt(b.allocator, include_dir, sys_include_dir, crt_dir) catch @panic("OOM");
             const android_libc = b.addWriteFiles();
             ctx.root_artifact.setLibCFile(android_libc.add("android-libc.txt", libc_content));
@@ -604,13 +669,13 @@ pub fn post_wire(b: *std.Build, ctx: HookContext) void {
 
             // C-header compilation on the backend's clib archive.
             const clib = ctx.backend_dep.artifact("sokol_clib");
-            clib.root_module.addSystemIncludePath(.{ .cwd_relative = b.pathJoin(&.{ sdk_path, "usr/include" }) });
-            clib.root_module.addSystemFrameworkPath(.{ .cwd_relative = b.pathJoin(&.{ sdk_path, "System/Library/Frameworks" }) });
-            clib.root_module.addSystemFrameworkPath(.{ .cwd_relative = b.pathJoin(&.{ sdk_path, "System/Library/SubFrameworks" }) });
+            clib.root_module.addSystemIncludePath(b.graph.cwdRelativePath(b.pathJoin(&.{ sdk_path, "usr/include" })));
+            clib.root_module.addSystemFrameworkPath(b.graph.cwdRelativePath(b.pathJoin(&.{ sdk_path, "System/Library/Frameworks" })));
+            clib.root_module.addSystemFrameworkPath(b.graph.cwdRelativePath(b.pathJoin(&.{ sdk_path, "System/Library/SubFrameworks" })));
 
             // Exe SDK library + framework search paths.
-            ctx.root_artifact.root_module.addLibraryPath(.{ .cwd_relative = b.pathJoin(&.{ sdk_path, "usr/lib" }) });
-            ctx.root_artifact.root_module.addFrameworkPath(.{ .cwd_relative = b.pathJoin(&.{ sdk_path, "System/Library/Frameworks" }) });
+            ctx.root_artifact.root_module.addLibraryPath(b.graph.cwdRelativePath(b.pathJoin(&.{ sdk_path, "usr/lib" })));
+            ctx.root_artifact.root_module.addFrameworkPath(b.graph.cwdRelativePath(b.pathJoin(&.{ sdk_path, "System/Library/Frameworks" })));
 
             // libc for EVERY module the exe compiles. Zig ships no iOS libc
             // headers (`canBuildLibC` is false for *-ios*), so a `link_libc`
@@ -699,7 +764,7 @@ test "requireAndroidSdk: present value is returned; null is a hard error (no 34 
         .root_module = undefined,
         .root_artifact = undefined,
         .target = undefined,
-        .optimize = .Debug,
+        .optimize = .debug,
         .platform = .android,
         .ios_sdk_path = null,
         .android_target_sdk = 30,
@@ -723,11 +788,41 @@ test "libcTxt: body points the compiler at the NDK sysroot (matches the enum blo
         "include_dir=/ndk/sysroot/usr/include\n" ++
             "sys_include_dir=/ndk/sysroot/usr/include/aarch64-linux-android\n" ++
             "crt_dir=/ndk/sysroot/usr/lib/aarch64-linux-android/34\n" ++
+            "cc_dir=/ndk/sysroot/usr/lib/aarch64-linux-android/34\n" ++
             "msvc_lib_dir=\n" ++
             "kernel32_lib_dir=\n" ++
-            "gcc_dir=\n",
+            "darwin_sdk_dir=\n",
         out,
     );
+}
+
+test "libc.txt bodies parse with this Zig's own parser (every key present, per target)" {
+    // The generated file is only ever read by the compiler, at build time of a
+    // cross target no host test reaches. Parsing it here with the same
+    // `std.zig.LibCInstallation` catches a key the compiler starts requiring
+    // (0.17 added `darwin_sdk_dir` and made `cc_dir` mandatory on Linux).
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const android = try libcTxt(testing.allocator, "/ndk/usr/include", "/ndk/usr/include/aarch64-linux-android", "/ndk/usr/lib/aarch64-linux-android/34");
+    defer testing.allocator.free(android);
+    const ios = try iosLibcTxtBody(testing.allocator, "/Xcode/iPhoneOS.sdk");
+    defer testing.allocator.free(ios);
+    try testing.expect(std.mem.find(u8, ios, "darwin_sdk_dir=/Xcode/iPhoneOS.sdk\n") != null);
+
+    const Case = struct { name: []const u8, body: []const u8, query: std.Target.Query };
+    const cases = [_]Case{
+        .{ .name = "android-libc.txt", .body = android, .query = .{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .android } },
+        .{ .name = "ios-libc.txt", .body = ios, .query = .{ .cpu_arch = .aarch64, .os_tag = .ios } },
+    };
+    for (cases) |c| {
+        try tmp.dir.writeFile(io, .{ .sub_path = c.name, .data = c.body });
+        const path = try tmp.dir.realPathFileAlloc(io, c.name, testing.allocator);
+        defer testing.allocator.free(path);
+        const target = try std.zig.system.resolveTargetQuery(io, c.query);
+        var lci = try std.zig.LibCInstallation.parse(testing.allocator, io, path, &target);
+        defer lci.deinit(testing.allocator);
+    }
 }
 
 test "HOOK_ABI_VERSION is 2 (matches manifest_v2)" {
@@ -859,7 +954,7 @@ test "requireIosSdk: present path is returned; null is a hard error (no silent s
         .root_module = undefined,
         .root_artifact = undefined,
         .target = undefined,
-        .optimize = .Debug,
+        .optimize = .debug,
         .platform = .ios,
         .ios_sdk_path = "/Xcode/iPhoneSimulator.sdk",
         .android_target_sdk = null,
