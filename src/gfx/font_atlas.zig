@@ -311,10 +311,10 @@ pub fn drawText(text: [:0]const u8, x: f32, y: f32, size: f32, tint: Color) void
             const col: f32 = @floatFromInt(glyph_index % 16);
             const row: f32 = @floatFromInt(glyph_index / 16);
 
-            const uv0 =col * 8.0 / 128.0;
-            const tv0 =row * 8.0 / 48.0;
-            const uv1 =(col + 1.0) * 8.0 / 128.0;
-            const tv1 =(row + 1.0) * 8.0 / 48.0;
+            const uv0 = col * 8.0 / 128.0;
+            const tv0 = row * 8.0 / 48.0;
+            const uv1 = (col + 1.0) * 8.0 / 128.0;
+            const tv1 = (row + 1.0) * 8.0 / 48.0;
 
             const x0 = state.toNdcX(cursor_x);
             const y0 = state.toNdcY(y);

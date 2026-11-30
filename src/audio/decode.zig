@@ -83,7 +83,12 @@ test "decodeAudio rejects empty data" {
 test "decodeAudio rejects unknown file_type" {
     const fake = "anything";
     try testing.expectError(error.AudioUnsupportedFormat, decodeAudio("flac", fake, testing.allocator));
-    try testing.expectError(error.AudioUnsupportedFormat, decodeAudio("mp3", fake, testing.allocator));
+    // MP3 is the shared decoder's call: labelle-audio <= 0.4 does not know it
+    // (unsupported), later releases decode it (and reject this garbage).
+    if (decodeAudio("mp3", fake, testing.allocator)) |decoded| {
+        testing.allocator.free(decoded.samples);
+        return error.TestExpectedError;
+    } else |err| try testing.expect(err == error.AudioUnsupportedFormat or err == error.AudioDecodeFailed);
 }
 
 test "decodeAudio surfaces a parse error on garbage wav input" {

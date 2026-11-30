@@ -172,21 +172,21 @@ pub fn initAndroidGamepad() void {
 
 // ── State ─────────────────────────────────────────────────
 
-var keys_down: [512]bool = [_]bool{false} ** 512;
-var keys_pressed: [512]bool = [_]bool{false} ** 512;
-var keys_released: [512]bool = [_]bool{false} ** 512;
+var keys_down: [512]bool = @splat(false);
+var keys_pressed: [512]bool = @splat(false);
+var keys_released: [512]bool = @splat(false);
 var mouse_x: f32 = 0;
 var mouse_y: f32 = 0;
-var mouse_buttons_down: [3]bool = [_]bool{false} ** 3;
-var mouse_buttons_pressed: [3]bool = [_]bool{false} ** 3;
-var mouse_buttons_released: [3]bool = [_]bool{false} ** 3;
+var mouse_buttons_down: [3]bool = @splat(false);
+var mouse_buttons_pressed: [3]bool = @splat(false);
+var mouse_buttons_released: [3]bool = @splat(false);
 var mouse_wheel: f32 = 0;
 
 const MAX_TOUCHES = 10;
 var touch_count: u32 = 0;
-var touch_xs: [MAX_TOUCHES]f32 = [_]f32{0} ** MAX_TOUCHES;
-var touch_ys: [MAX_TOUCHES]f32 = [_]f32{0} ** MAX_TOUCHES;
-var touch_ids: [MAX_TOUCHES]u64 = [_]u64{0} ** MAX_TOUCHES;
+var touch_xs: [MAX_TOUCHES]f32 = @splat(0);
+var touch_ys: [MAX_TOUCHES]f32 = @splat(0);
+var touch_ids: [MAX_TOUCHES]u64 = @splat(0);
 
 // ── Keyboard ──────────────────────────────────────────────
 
@@ -312,7 +312,7 @@ const MAX_GAMEPAD_AXES = 6; // raylib GamepadAxis range [0, 5] (LX, LY, RX, RY, 
 // Previous-frame "down" snapshot, used to compute the rising edge in
 // `isGamepadButtonPressed`. Updated once per frame in `newFrame`.
 var gamepad_prev_down: [MAX_GAMEPADS][MAX_GAMEPAD_BUTTONS]bool =
-    [_][MAX_GAMEPAD_BUTTONS]bool{[_]bool{false} ** MAX_GAMEPAD_BUTTONS} ** MAX_GAMEPADS;
+    @splat(@splat(false));
 
 pub fn isGamepadAvailable(gamepad_id: u32) bool {
     if (comptime use_core_gamepad) return core_gp.Source.isAvailable(gamepad_id);
@@ -392,7 +392,7 @@ fn snapshotGamepadButtons() void {
                 gamepad_prev_down[g][btn] = gc.labelle_gc_button_down(g, btn);
             }
         } else {
-            gamepad_prev_down[g] = [_]bool{false} ** MAX_GAMEPAD_BUTTONS;
+            gamepad_prev_down[g] = @splat(false);
         }
     }
 }
@@ -403,7 +403,7 @@ fn snapshotGamepadButtons() void {
 pub fn handleEvent(ev: [*c]const sapp.Event) void {
     switch (ev.*.type) {
         .KEY_DOWN => {
-            const ki: i32 = @intFromEnum(ev.*.key_code);
+            const ki: i32 = @backingInt(ev.*.key_code);
             // Intercept controller-B/BACK so it doesn't trigger an app quit.
             // When interception is enabled we drop the key entirely (do not
             // record it) so neither sokol nor game code treats it as a
@@ -423,7 +423,7 @@ pub fn handleEvent(ev: [*c]const sapp.Event) void {
             }
         },
         .KEY_UP => {
-            const ki: i32 = @intFromEnum(ev.*.key_code);
+            const ki: i32 = @backingInt(ev.*.key_code);
             // Symmetric with KEY_DOWN: if we swallow the press, we must also
             // swallow the release. Otherwise BACK/B records a `keys_released`
             // with no matching press, producing a spurious release event.
@@ -439,7 +439,7 @@ pub fn handleEvent(ev: [*c]const sapp.Event) void {
             mouse_y = ev.*.mouse_y;
         },
         .MOUSE_DOWN => {
-            const bi: i32 = @intFromEnum(ev.*.mouse_button);
+            const bi: i32 = @backingInt(ev.*.mouse_button);
             if (bi >= 0 and bi < 3) {
                 const b: usize = @intCast(bi);
                 mouse_buttons_down[b] = true;
@@ -447,7 +447,7 @@ pub fn handleEvent(ev: [*c]const sapp.Event) void {
             }
         },
         .MOUSE_UP => {
-            const bi: i32 = @intFromEnum(ev.*.mouse_button);
+            const bi: i32 = @backingInt(ev.*.mouse_button);
             if (bi >= 0 and bi < 3) {
                 const b: usize = @intCast(bi);
                 mouse_buttons_down[b] = false;
@@ -523,10 +523,10 @@ pub fn newFrame() void {
         }
     }
 
-    keys_pressed = [_]bool{false} ** 512;
-    keys_released = [_]bool{false} ** 512;
-    mouse_buttons_pressed = [_]bool{false} ** 3;
-    mouse_buttons_released = [_]bool{false} ** 3;
+    keys_pressed = @splat(false);
+    keys_released = @splat(false);
+    mouse_buttons_pressed = @splat(false);
+    mouse_buttons_released = @splat(false);
     mouse_wheel = 0;
 
     // Snapshot the gamepad button state at the frame boundary. Queries made
@@ -573,15 +573,15 @@ test "key_repeat does not re-trigger the isKeyPressed edge" {
     const key: usize = 65; // 'A'
 
     // Reset the module-global state this test touches.
-    keys_down = [_]bool{false} ** 512;
-    keys_pressed = [_]bool{false} ** 512;
+    keys_down = @splat(false);
+    keys_pressed = @splat(false);
     defer {
-        keys_down = [_]bool{false} ** 512;
-        keys_pressed = [_]bool{false} ** 512;
+        keys_down = @splat(false);
+        keys_pressed = @splat(false);
     }
 
     var ev = std.mem.zeroes(sapp.Event);
-    ev.key_code = @enumFromInt(@as(i32, @intCast(key)));
+    ev.key_code = @fromBackingInt(@as(i32, @intCast(key)));
 
     // Fresh press: sets both held state and the down-edge.
     ev.type = .KEY_DOWN;
@@ -592,7 +592,7 @@ test "key_repeat does not re-trigger the isKeyPressed edge" {
 
     // Model the frame boundary: newFrame() clears the edge array (but pumps
     // the gamepad source, so clear the edge directly to keep the test pure).
-    keys_pressed = [_]bool{false} ** 512;
+    keys_pressed = @splat(false);
     try std.testing.expect(isKeyDown(key));
     try std.testing.expect(!isKeyPressed(key));
 

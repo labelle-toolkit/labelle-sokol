@@ -48,7 +48,7 @@ pub const targets_audio_loader_contract: u32 = 1;
 const std = @import("std");
 const labelle_audio = @import("labelle-audio");
 const builtin = @import("builtin");
-const is_android = builtin.abi == .android or builtin.abi == .androideabi;
+const is_android = builtin.target.abi == .android or builtin.target.abi == .androideabi;
 // Desktop/web keep sokol's f32 sink; Android uses the shared i16 AAudio device.
 const SokolSink = if (is_android) @import("audio/android_sink.zig") else @import("audio/sink.zig");
 const decode = @import("audio/decode.zig");

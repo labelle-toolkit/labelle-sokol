@@ -95,7 +95,7 @@ test "isAstc detects the magic" {
 
 test "parse reads block + image dims for 8x8" {
     // 64x64 @ 8x8 = 8*8 blocks * 16 bytes = 1024 block bytes.
-    var buf = [_]u8{0} ** (16 + 1024);
+    var buf: [16 + 1024]u8 = @splat(0);
     makeHeader(buf[0..16], 8, 8, 64, 64);
     const hdr = parse(&buf) orelse return error.TestUnexpected;
     try std.testing.expectEqual(@as(u8, 8), hdr.block_x);
@@ -107,7 +107,7 @@ test "parse reads block + image dims for 8x8" {
 
 test "parse honors non-multiple dims (ceil to block grid)" {
     // 100x100 @ 8x8 => ceil(100/8)=13 blocks each way => 13*13*16 = 2704.
-    var buf = [_]u8{0} ** (16 + 2704);
+    var buf: [16 + 2704]u8 = @splat(0);
     makeHeader(buf[0..16], 8, 8, 100, 100);
     const hdr = parse(&buf) orelse return error.TestUnexpected;
     try std.testing.expectEqual(@as(usize, 2704), hdr.blocks.len);
@@ -115,14 +115,14 @@ test "parse honors non-multiple dims (ceil to block grid)" {
 
 test "parse rejects truncated block payload" {
     // Header says 64x64 @ 8x8 (needs 1024 block bytes) but only 500 provided.
-    var buf = [_]u8{0} ** (16 + 500);
+    var buf: [16 + 500]u8 = @splat(0);
     makeHeader(buf[0..16], 8, 8, 64, 64);
     try std.testing.expect(parse(&buf) == null);
 }
 
 test "parse rejects non-astc / degenerate dims" {
     try std.testing.expect(parse("totally not astc, no magic here!!") == null);
-    var buf = [_]u8{0} ** 64;
+    var buf: [64]u8 = @splat(0);
     makeHeader(buf[0..16], 8, 8, 0, 64); // zero width
     try std.testing.expect(parse(&buf) == null);
     makeHeader(buf[0..16], 0, 8, 64, 64); // zero block dim
