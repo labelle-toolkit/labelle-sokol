@@ -11,9 +11,9 @@ export fn ANativeActivity_onCreate(activity: ?*anyopaque, _: ?*anyopaque, _: usi
     android.launch_intent.apply(activity);
     launches += 1;
     var buf: [512]u8 = undefined;
-    const text = std.fmt.bufPrintZ(&buf, "pid={d} launch={d} scene={s} screenshot={s} after={s} debuggable={}", .{
+    const text = std.mem.printSentinel(&buf, "pid={d} launch={d} scene={s} screenshot={s} after={s} debuggable={}", .{
         getpid(), launches, value("LABELLE_SCENE"), value("LABELLE_SCREENSHOT_PATH"), value("LABELLE_SCREENSHOT_AFTER_SEC"), android.debuggable.isDebuggable(activity),
-    }) catch unreachable;
+    }, 0) catch unreachable;
     _ = __android_log_write(4, "SERVICE_ACCEPTANCE", text);
     ANativeActivity_finish(activity);
 }

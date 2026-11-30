@@ -24,12 +24,12 @@ const NAME_CAP: usize = 64;
 const Entry = struct {
     known: bool = false,
     id: u32 = 0,
-    name: [NAME_CAP]u8 = [_]u8{0} ** NAME_CAP,
+    name: [NAME_CAP]u8 = @splat(0),
     name_len: usize = 0,
     type_hint: [:0]const u8 = "unknown",
 };
 
-var entries: [MAX_GAMEPADS]Entry = [_]Entry{.{}} ** MAX_GAMEPADS;
+var entries: [MAX_GAMEPADS]Entry = @splat(.{});
 
 /// Find the entry holding device `id`, or null.
 fn findById(id: u32) ?*Entry {
@@ -111,8 +111,8 @@ const std = @import("std");
 
 test "nameFor/typeHintFor resolve a sparse Android device id (#270)" {
     // Reset module state (process-global array) before/after.
-    entries = [_]Entry{.{}} ** MAX_GAMEPADS;
-    defer entries = [_]Entry{.{}} ** MAX_GAMEPADS;
+    entries = @splat(.{});
+    defer entries = @splat(.{});
 
     // Android InputDevice id 9 is well above MAX_GAMEPADS — the old slot-indexed
     // `nameFor` returned "Gamepad" and never surfaced the recorded name.
@@ -130,15 +130,15 @@ test "nameFor/typeHintFor resolve a sparse Android device id (#270)" {
 }
 
 test "nameFor handles a name that fills the buffer without OOB (#270)" {
-    entries = [_]Entry{.{}} ** MAX_GAMEPADS;
-    defer entries = [_]Entry{.{}} ** MAX_GAMEPADS;
+    entries = @splat(.{});
+    defer entries = @splat(.{});
 
     // A name >= NAME_CAP previously made name_len == NAME_CAP, so the
     // sentinel slice `e.name[0..name_len :0]` read out of bounds. record()
     // now caps at NAME_CAP-1 and nameFor clamps, so this must not panic and
     // returns the (truncated) name with a valid in-bounds terminator.
-    const long = "X" ** (NAME_CAP + 8);
-    record(2, long, "generic");
+    const long: [NAME_CAP + 8]u8 = @splat('X');
+    record(2, &long, "generic");
     const got = nameFor(2);
     try std.testing.expectEqual(@as(usize, NAME_CAP - 1), got.len);
     try std.testing.expectEqual(@as(u8, 0), got.ptr[got.len]); // NUL in bounds

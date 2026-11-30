@@ -39,7 +39,7 @@ engine hotplug events. None of that is backend-specific.
 
 ## Build and run through the Android provider
 
-Use labelle-cli >= 2.0.0 with Zig 0.16.0. This example pins the `android`
+Use labelle-cli >= 2.0.0 with Zig 0.17.1. This example pins the `android`
 plugin at v0.2.0; packaging settings live in `providers/android.json`.
 
 ```sh

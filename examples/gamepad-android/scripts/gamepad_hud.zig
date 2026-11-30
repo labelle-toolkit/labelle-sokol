@@ -68,11 +68,11 @@ const ACTIVE = ig.ImVec4{ .x = 0.30, .y = 0.95, .z = 0.45, .w = 1.0 }; // green 
 const IDLE = ig.ImVec4{ .x = 0.45, .y = 0.45, .z = 0.50, .w = 1.0 }; // grey — released
 
 fn down(game: anytype, id: u32, b: Btn) bool {
-    return game.isGamepadButtonDown(id, @enumFromInt(@intFromEnum(b)));
+    return game.isGamepadButtonDown(id, @fromBackingInt(@intCast(@backingInt(b))));
 }
 
 fn axis(game: anytype, id: u32, a: Axis) f32 {
-    return game.getGamepadAxisValue(id, @enumFromInt(@intFromEnum(a)));
+    return game.getGamepadAxisValue(id, @fromBackingInt(@intCast(@backingInt(a))));
 }
 
 /// One labelled button cell, coloured by its current pressed state.
@@ -119,10 +119,11 @@ fn drawPad(game: anytype, id: u32) void {
     var hdr_buf: [128]u8 = undefined;
     const name = pads.nameFor(id);
     const type_hint = pads.typeHintFor(id);
-    const header = std.fmt.bufPrintZ(
+    const header = std.mem.printSentinel(
         &hdr_buf,
         "Pad {d}: {s} [{s}]##pad{d}",
         .{ id, name, type_hint, id },
+        0,
     ) catch "Pad##?";
 
     if (!ig.igCollapsingHeader(header, ig.ImGuiTreeNodeFlags_DefaultOpen)) return;

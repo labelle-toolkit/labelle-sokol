@@ -2,7 +2,7 @@ const BackendGfxType = @import("backend_gfx");
 
 {{module_vars}}var g: AssembledGame = undefined;
 {{hooks_init_block}}
-var gpa = std.heap.DebugAllocator(.{}).init;
+var gpa: std.heap.SafeAllocator = .init(std.heap.page_allocator, .{});
 
 var frame_count: u32 = 0;
 

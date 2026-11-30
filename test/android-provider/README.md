@@ -8,7 +8,7 @@ that no Android callback remains unresolved.
 The fixture deliberately disables gamepad polling to cover the native-loader
 failure caused by omitting the JNI event receivers in that configuration.
 
-For runtime acceptance, use Zig 0.16.0, the provider CLI built from
+For runtime acceptance, use Zig 0.17.1, the provider CLI built from
 `development` (9e4625623fa2, cli#444, or later) with `-Dversion=2.0.0`, and
 an authorized arm64 device/emulator:
 

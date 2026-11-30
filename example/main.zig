@@ -169,7 +169,7 @@ fn getCurrentFrames() []const Frame {
 }
 
 fn getAnimDuration() f32 {
-    return anim_durations[@intFromEnum(anim_state)];
+    return anim_durations[@backingInt(anim_state)];
 }
 
 // ── Init callback ──────────────────────────────────────────────────────────

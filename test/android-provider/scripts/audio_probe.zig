@@ -3,7 +3,7 @@
 const audio = @import("backend_audio");
 
 pub fn setup(_: anytype) void {
-    var samples = [_]i16{0} ** 960;
+    var samples: [960]i16 = @splat(0);
     const sound = audio.uploadSound(.{
         .samples = &samples,
         .channels = 2,
@@ -31,11 +31,11 @@ pub fn tick(_: anytype, dt: f32) void {
         reported = true;
         _ = __android_log_write(4, "ProviderProbe", "android: AAudio started (shared callback frames > 0)");
         var buf: [1024]u8 = undefined;
-        const surface = std.fmt.bufPrintZ(&buf, "sokol surface init: {d}x{d}", .{ window.width(), window.height() }) catch unreachable;
+        const surface = std.mem.printSentinel(&buf, "sokol surface init: {d}x{d}", .{ window.width(), window.height() }, 0) catch unreachable;
         _ = __android_log_write(4, "ProviderProbe", surface);
         for ([_][:0]const u8{ "LABELLE_SCENE", "LABELLE_SCREENSHOT_PATH", "LABELLE_SCREENSHOT_AFTER_SEC" }) |name| {
             if (getenv(name)) |value| {
-                const line = std.fmt.bufPrintZ(&buf, "android: {s}={s} (observed environment)", .{ name, std.mem.span(value) }) catch continue;
+                const line = std.mem.printSentinel(&buf, "android: {s}={s} (observed environment)", .{ name, std.mem.span(value) }, 0) catch continue;
                 _ = __android_log_write(4, "ProviderProbe", line);
             }
         }

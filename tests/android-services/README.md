@@ -1,6 +1,6 @@
 # Android launch-intent acceptance
 
-Run against an idle ARM64 Android device/emulator, with Zig 0.16.0, the Android
+Run against an idle ARM64 Android device/emulator, with Zig 0.17.1, the Android
 SDK/NDK, and a JDK on PATH. The script installs/removes only its test package,
 `com.labelle.services_probe`. Pass the intended device explicitly:
 
