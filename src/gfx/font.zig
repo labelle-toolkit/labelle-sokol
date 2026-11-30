@@ -17,8 +17,8 @@ const sg = sokol.gfx;
 const texture_mod = @import("texture.zig");
 
 // stb_truetype lives in the same shimmed translate-c invocation as
-// stb_image — single `@cImport` keeps the two header sets sharing one
-// translated set of C declarations.
+// stb_image — a single translation (`stb_c`, see texture.zig) keeps the two
+// header sets sharing one translated set of C declarations.
 const stbtt = texture_mod.stbi;
 
 pub const CodepointRange = extern struct {

@@ -2,7 +2,7 @@
     .fingerprint = 0x312df839bf864b91,
     .name = .labelle_sokol,
     .version = "0.8.1",
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         // Shared Android runtime services own their JNI and NDK wiring (#27).
         .labelle_android = .{
@@ -84,17 +84,16 @@
             .url = "https://github.com/labelle-toolkit/sokol-zig/archive/2114f00976bf0b00bc1e1ced7a6d01d59f679e8c.tar.gz",
             .hash = "sokol-0.1.0-pb1HKx2mNwBtmW1xhHMfc0uxkmcvjrVG_IUmSqTrwjjn",
         },
-        // emsdk is needed at WASM build time so we can plumb the
-        // sysroot include path through to `stb_image_impl.c`. The
-        // assembler-generated `build.zig.zon` already declares an
-        // `emsdk` dep at the same version for the link step
-        // (`wasm_emsdk_sokol` template section); we mirror it here so
-        // the gfx module's C compile can resolve `<stdlib.h>` and the
-        // other emsdk system headers (labelle-cli#197).
-        .emsdk = .{
-            .url = "git+https://github.com/emscripten-core/emsdk#4.0.9",
-            .hash = "N-V-__8AAJl1DwBezhYo_VE6f53mPVm00R-Fk28NPW7P14EQ",
-            .lazy = true,
+        // No emsdk pin here: a wasm build compiles against sokol-zig's own
+        // emsdk package (or a valid EMSDK, see emsdk_source.zig), the same one
+        // sokol_clib is built with, so there is nothing to keep in sync.
+        //
+        // C header -> Zig bindings for src/stb_shim.h. Zig 0.17 removed
+        // `@cImport`; translate-c is this package now (same pin as
+        // labelle-bgfx and labelle-audio).
+        .translate_c = .{
+            .url = "git+https://codeberg.org/ziglang/translate-c?ref=zig-0.17.x#cfac21f3199b2b02ce3fd7db652aa456421fe4ab",
+            .hash = "translate_c-2.0.2-Q_BUWvBNBwDnyehSiuAJmdFcMYHYGA-Jc3KiYdrV2Dqx",
         },
         .labelle_audio = .{
             .url = "https://github.com/labelle-toolkit/labelle-audio/archive/refs/tags/v0.4.2.tar.gz",
@@ -128,5 +127,7 @@
         "templates",
         "src",
         "sdl2_link.zig",
+        // Imported by build.zig: which emsdk a wasm build uses.
+        "emsdk_source.zig",
     },
 }

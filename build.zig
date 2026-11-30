@@ -1,7 +1,43 @@
 const std = @import("std");
 // SDL2 link + the one-line "SDL2 not found" failure (labelle-cli#471 S2).
 const sdl2_link = @import("sdl2_link.zig");
+// Which emsdk a wasm build uses (external EMSDK vs sokol-zig's emsdk package).
+const emsdk_source = @import("emsdk_source.zig");
+// C header → Zig bindings. Zig 0.17 removed `@cImport`; translate-c is the
+// `translate_c` package now (Aro-based), driven from the build graph.
+const Translator = @import("translate_c").Translator;
 const builtin = @import("builtin");
+
+/// `stb_c`: Zig bindings for `src/stb_shim.h` (stb_image + stb_truetype
+/// declarations), wired onto `mod` as the import `stb_c`. This is what
+/// `@cImport(@cInclude("stb_shim.h"))` did inside `src/gfx/texture.zig` before
+/// Zig 0.17. The implementations are the `stb_*_impl.c` TUs.
+///
+/// `@cImport` took its include paths from the module that contained it. A
+/// translate-c run does not: it gets its own, so `system_includes` repeats the
+/// target's libc headers where Zig ships none (NDK sysroot on Android,
+/// emscripten sysroot on wasm); empty elsewhere. `wait_for` is a step that
+/// must run before the header is translated (the emsdk setup that populates
+/// the emscripten sysroot).
+fn addStbBindings(
+    b: *std.Build,
+    mod: *std.Build.Module,
+    target: std.Build.ResolvedTarget,
+    optimize: std.lang.Optimize,
+    system_includes: []const std.Build.LazyPath,
+    wait_for: ?*std.Build.Step,
+) void {
+    const t: Translator = .init(b.dependency("translate_c", .{}), .{
+        .name = "stb_c",
+        .c_source_file = b.path("src/stb_shim.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    t.addIncludePath(b.path("src"));
+    for (system_includes) |p| t.addSystemIncludePath(p);
+    if (wait_for) |step| t.run.step.dependOn(step);
+    mod.addImport("stb_c", t.mod);
+}
 
 /// True when `t` is a native desktop OS (matches the shared SDL source's
 /// comptime `is_desktop`): only there are the SDL `extern`s referenced and SDL
@@ -22,10 +58,10 @@ fn targetIsDesktop(t: std.Target) bool {
 /// `LABELLE_SDL2_LIB` env var (see the call site) — Zig ships no default SDL2
 /// search path for the MinGW/`windows-gnu` toolchain. No include path is
 /// needed on any platform (the shared gamepad source uses `extern fn`).
-fn sdlLibPath(target_os: std.Target.Os.Tag, host_os: std.Target.Os.Tag) ?[]const u8 {
+fn sdlLibPath(b: *std.Build, target_os: std.Target.Os.Tag, host_os: std.Target.Os.Tag) ?[]const u8 {
     if (target_os != .macos or host_os != .macos) return null;
-    if (dirExists("/opt/homebrew/lib")) return "/opt/homebrew/lib";
-    if (dirExists("/usr/local/lib")) return "/usr/local/lib";
+    if (dirExists(b, "/opt/homebrew/lib")) return "/opt/homebrew/lib";
+    if (dirExists(b, "/usr/local/lib")) return "/usr/local/lib";
     return null;
 }
 
@@ -38,12 +74,102 @@ fn targetUsesCoreGamepad(t: std.Target) bool {
     return t.os.tag == .linux;
 }
 
-fn dirExists(path: []const u8) bool {
-    var threaded = std.Io.Threaded.init(std.heap.page_allocator, .{});
-    defer threaded.deinit();
-    const io = threaded.io();
-    std.Io.Dir.accessAbsolute(io, path, .{}) catch return false;
+/// Host filesystem probe at configure time. Zig 0.17 caches the configure
+/// result, so a probe whose answer shapes the graph has to be declared. The
+/// declared form (`b.dependOnDirectoryMetadata`) fails the configure with
+/// `FileSystemFailure` when the path does not exist, which is exactly the
+/// case being asked about, so the probe poisons the configure cache instead:
+/// build() runs again on the next `zig build`, as it did on every 0.16 build.
+fn dirExists(b: *std.Build, path: []const u8) bool {
+    b.graph.poisonCache();
+    std.Io.Dir.accessAbsolute(b.graph.io, path, .{}) catch return false;
     return true;
+}
+
+/// `<SDK>/usr/include` for an iOS / tvOS / visionOS / watchOS target, for the
+/// `stb_c` translation. Zig ships no libc headers for those (it does for
+/// macOS), and the generated game hands the SDK to the COMPILER through a
+/// libc file on its exe (`backend.hook.zig`), which a translate-c run in this
+/// package never sees: `@cImport` used to be part of that compile and got the
+/// SDK headers from it. So the SDK is looked up here, the same way (`xcrun
+/// --sdk <device|simulator> --show-sdk-path`). Null for every other target,
+/// and when there is no Xcode (cross-compiling from a non-Apple host), where
+/// the translation then fails on `<stdio.h>` as the C compile itself would.
+///
+/// The selected Xcode is not in the configure cache key, hence the poison.
+fn darwinSdkInclude(b: *std.Build, target: std.Build.ResolvedTarget) ?std.Build.LazyPath {
+    const os = target.result.os.tag;
+    if (!os.isDarwin() or os == .macos or os == .maccatalyst or os == .driverkit) return null;
+    b.graph.poisonCache();
+    const sdk = std.zig.system.darwin.getSdk(b.graph.arena, b.graph.io, &target.result) orelse return null;
+    return b.graph.cwdRelativePath(b.pathJoin(&.{ sdk, "usr", "include" }));
+}
+
+/// An environment variable the configure logic branches on. The configure
+/// cache key (Zig 0.17) holds the `-D` options and the target, NOT the
+/// environment, so a cached configuration would keep answering with the
+/// value from the run that produced it. There is no "depend on this
+/// variable" declaration, so reading one poisons the configure cache.
+fn configureEnv(b: *std.Build, key: []const u8) ?[]const u8 {
+    b.graph.poisonCache();
+    return b.graph.environ_map.get(key);
+}
+
+/// The filesystem `emsdk_source.resolve` probes in a real build. Only a
+/// missing path answers false; any other I/O error is a configure failure,
+/// never a silent fallback to installing the package emsdk.
+const BuildFs = struct {
+    b: *std.Build,
+    pub fn exists(self: @This(), path: []const u8) bool {
+        self.b.graph.poisonCache();
+        std.Io.Dir.cwd().access(self.b.graph.io, path, .{}) catch |err| switch (err) {
+            error.FileNotFound => return false,
+            else => std.debug.panic("emsdk: cannot probe {s}: {t}", .{ path, err }),
+        };
+        return true;
+    }
+};
+
+/// Step names CI greps for (`--summary all`) to assert that a build with a
+/// valid EMSDK never installed the emsdk package. Identical to labelle-imgui's
+/// sokol bridge, which may create the same steps on the same package.
+const emsdk_activate_step_name = "sokol-zig: emsdk activate latest (zig-pkg emsdk)";
+const emsdk_install_step_name = "sokol-zig: emsdk install latest (zig-pkg emsdk)";
+
+/// The emsdk setup step (by name) `step` already waits on, if any: the
+/// labelle-imgui sokol bridge wires the same install/activate pair onto
+/// `sokol_clib`.
+fn findEmsdkActivate(step: *std.Build.Step) ?*std.Build.Step {
+    for (step.dependencies.items) |dep| {
+        if (std.mem.eql(u8, dep.name, emsdk_activate_step_name)) return dep;
+    }
+    return null;
+}
+
+/// Put `inc` on `module`'s system include path so that it is searched BEFORE
+/// any sysroot of the package `dep` (sokol-zig adds its emsdk package's
+/// sysroot to sokol_clib). Entries are matched by the package they belong to:
+/// Zig 0.17 cannot turn a `LazyPath` into a string at configure time. The
+/// package entry is left in place, not removed: labelle-imgui's sokol bridge
+/// removes it itself and fails the configure when it is not there, and the
+/// two may run in either order on the same `sokol_clib`. Searched first is
+/// enough: the external sysroot is complete, so nothing falls through.
+fn addSystemIncludeBeforePackage(module: *std.Build.Module, dep: *std.Build.Dependency, inc: std.Build.LazyPath) void {
+    const graph = module.owner.graph;
+    for (module.include_dirs.items, 0..) |dir, i| {
+        const from_dep = switch (dir) {
+            .path_system => |lp| switch (lp) {
+                .dependency => |d| d.dependency.builder == dep.builder,
+                else => false,
+            },
+            else => false,
+        };
+        if (from_dep) {
+            module.include_dirs.insert(graph.arena, i, .{ .path_system = inc.dupe(graph) }) catch @panic("OOM");
+            return;
+        }
+    }
+    module.addSystemIncludePath(inc);
 }
 
 /// Re-export sokol's emscripten linker helpers so consumers (generated build.zig)
@@ -62,6 +188,9 @@ const BackendOptions = struct {
     gamepad_enabled: bool,
     gamepad_hidapi: bool,
     register: bool,
+    /// `-Demsdk_expect` (wasm only): fail the configure unless this emsdk
+    /// source was chosen.
+    emsdk_expect: ?emsdk_source.Expect = null,
 };
 
 /// Everything `build()` needs back out of `addBackendGraph`.
@@ -115,7 +244,7 @@ fn targetIsHost(t: std.Build.ResolvedTarget) bool {
 fn addBackendGraph(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     opts: BackendOptions,
 ) BackendGraph {
     const is_android = target.result.abi == .android or target.result.abi == .androideabi;
@@ -207,7 +336,7 @@ fn addBackendGraph(
     // When cross-compiling to wasm32-emscripten the C compile of
     // `stb_image_impl.c` cannot find `<stdlib.h>` / `<stdio.h>`
     // because Zig does not ship libc headers for `wasm32-emscripten`
-    // — they live in emsdk's sysroot. Plumb the emsdk sysroot include
+    // — they live in emscripten's sysroot. Plumb that sysroot include
     // path into the gfx module BEFORE adding the C sources so the
     // build graph has it attached when the consuming Compile step
     // collects translation units. Gated on `.emscripten` so the
@@ -216,13 +345,101 @@ fn addBackendGraph(
     //
     // Note: this MUST run before `addCSourceFile` below. In testing,
     // setting it after the addCSourceFile calls caused emcc to bail
-    // with `'stdio.h' file not found`. Mirrors sokol-zig's pattern
-    // in `mod_sokol_clib`'s setup.
+    // with `'stdio.h' file not found`.
+    //
+    // Which emscripten (same rule as labelle-imgui's sokol bridge and
+    // labelle-bgfx, see emsdk_source.zig):
+    //
+    // - A valid `EMSDK` wins: it has `upstream/emscripten/emcc` + `.emscripten`
+    //   (labelle-web 0.3's provider exports EMSDK, EM_CONFIG and PATH in that
+    //   shape). gfx's C, the `stb_c` translation and sokol_clib take the
+    //   sysroot from it (under `EM_CACHE` when set; a cold one is filled at
+    //   configure time) and no install/activate step is created, so sokol-zig's
+    //   emsdk package is fetched (it is not a lazy dependency) but never
+    //   installed.
+    // - Otherwise sokol-zig's OWN emsdk package is used, the one sokol_clib is
+    //   already compiled against, so this backend pins no emsdk of its own.
+    //   sokol-zig (Zig 0.17 line) no longer installs that package on the first
+    //   wasm build: it only offers `emSdkInstallStep` / `zig build
+    //   install-emsdk`. So that a cold checkout still builds, the step is wired
+    //   in front of sokol_clib (which every consumer links, so it also precedes
+    //   the gfx C compile; the `stb_c` translation waits on sokol_clib)
+    //   whenever the package is not activated yet (no `.emscripten`), which is
+    //   what sokol-zig itself did before. An activated package is left alone.
+    //
+    // `-Demsdk_expect=external|package` fails the configure unless that source
+    // was chosen, so CI can assert which path ran.
+    var stb_system_includes: []const std.Build.LazyPath = &.{};
+    var stb_wait_for: ?*std.Build.Step = null;
     if (target.result.os.tag == .emscripten) {
-        if (b.lazyDependency("emsdk", .{})) |emsdk_dep| {
-            gfx_mod.addSystemIncludePath(emsdk_dep.path("upstream/emscripten/cache/sysroot/include"));
-        }
+        // EMSDK / EM_CACHE, the emsdk layout probes and `ensureSysroot` (which
+        // runs embuilder) all happen at configure time (see `configureEnv`).
+        const source = emsdk_source.resolve(b.allocator, configureEnv(b, "EMSDK"), .{
+            .emcc_name = emsdk_source.emccName(builtin.target.os.tag),
+            .em_cache = configureEnv(b, "EM_CACHE"),
+        }, BuildFs{ .b = b });
+        if (emsdk_source.mismatch(source, opts.emsdk_expect)) |msg| std.debug.panic("emsdk: {s}", .{msg});
+
+        const sokol_emsdk = sokol_dep.builder.dependency("emsdk", .{});
+        const sysroot_inc: std.Build.LazyPath = switch (source) {
+            .external => |ext| inc: {
+                emsdk_source.ensureSysroot(b, ext);
+                const inc = b.graph.cwdRelativePath(ext.sysroot);
+                // sokol-zig put ITS package's sysroot on sokol_clib. If that
+                // package was activated by an earlier build its headers would
+                // be found first and mix two SDKs, so ours goes in front.
+                addSystemIncludeBeforePackage(sokol_clib.root_module, sokol_emsdk, inc);
+                break :inc inc;
+            },
+            .package => inc: {
+                const activated = !std.meta.isError(sokol_emsdk.builder.root.access(b.graph.io, ".emscripten", .{}));
+                if (!activated) {
+                    // ONE install/activate pair per build graph: two unordered
+                    // `emsdk install` runs would work in the same package
+                    // directory at once. labelle-imgui's sokol bridge wires the
+                    // same pair onto this very `sokol_clib` (and does not look
+                    // for an existing one), so:
+                    //   - bridge resolved before us: its step is already there;
+                    //   - `with_imgui` and no step yet: the bridge comes later
+                    //     (`with_imgui` is only ever set together with it, and
+                    //     sokol_imgui.c does not compile without its cimgui.h),
+                    //     so the step is left to it;
+                    //   - no imgui: the step is created here.
+                    if (findEmsdkActivate(&sokol_clib.step) == null and !opts.with_imgui) {
+                        const step = @import("sokol").emSdkInstallStep(b, sokol_emsdk, .{});
+                        step.name = emsdk_activate_step_name;
+                        for (step.dependencies.items) |install| install.name = emsdk_install_step_name;
+                        sokol_clib.step.dependOn(step);
+                    }
+                    // Whoever wires it, `sokol_clib` waits on the activation,
+                    // so the header translation waits on `sokol_clib`.
+                    stb_wait_for = &sokol_clib.step;
+                }
+                break :inc sokol_emsdk.path("upstream/emscripten/cache/sysroot/include");
+            },
+        };
+        gfx_mod.addSystemIncludePath(sysroot_inc);
+        stb_system_includes = b.graph.arena.dupe(std.Build.LazyPath, &.{sysroot_inc}) catch @panic("OOM");
     }
+
+    // `stb_c` for gfx/texture.zig: stb_shim.h translated to Zig. On Android
+    // the translation needs the NDK sysroot for Bionic's headers, on wasm the
+    // emscripten sysroot resolved above.
+    if (is_android) {
+        // `resolveNdk` reads ANDROID_NDK_HOME / ANDROID_HOME and probes the NDK
+        // on disk. Neither is part of Zig 0.17's configure cache key, so an
+        // Android configure is never cached (see `configureEnv`).
+        b.graph.poisonCache();
+        const n = @import("labelle_android").resolveNdk(b, target, .{});
+        stb_system_includes = b.graph.arena.dupe(std.Build.LazyPath, &.{
+            b.graph.cwdRelativePath(n.inc_common),
+            b.graph.cwdRelativePath(n.inc_arch),
+        }) catch @panic("OOM");
+    }
+    if (darwinSdkInclude(b, target)) |inc| {
+        stb_system_includes = b.graph.arena.dupe(std.Build.LazyPath, &.{inc}) catch @panic("OOM");
+    }
+    addStbBindings(b, gfx_mod, target, optimize, stb_system_includes, stb_wait_for);
 
     gfx_mod.addCSourceFile(.{ .file = b.path("src/stb_image_impl.c"), .flags = &.{} });
     // Phase 4 font baker (labelle-engine#448). stb_truetype lives next
@@ -284,8 +501,8 @@ fn addBackendGraph(
     // the Homebrew lib path is added.
     if (gamepad_enabled and targetIsDesktop(target.result) and !targetUsesCoreGamepad(target.result)) {
         input_mod.link_libc = true;
-        if (sdlLibPath(target.result.os.tag, builtin.target.os.tag)) |p| {
-            input_mod.addLibraryPath(.{ .cwd_relative = p });
+        if (sdlLibPath(b, target.result.os.tag, builtin.target.os.tag)) |p| {
+            input_mod.addLibraryPath(b.graph.cwdRelativePath(p));
         }
         // Windows: Zig has no default SDL2 search path for the MinGW
         // (`windows-gnu`) toolchain, so honor `LABELLE_SDL2_LIB` — the dir
@@ -457,7 +674,16 @@ pub fn build(b: *std.Build) void {
     const gamepad_enabled = b.option(bool, "gamepad_enabled", "Wire the shared SDL desktop gamepad source + link SDL2 (default true; false = opt out, no SDL)") orelse true;
     const gamepad_hidapi = b.option(bool, "gamepad_hidapi", "Opt the SDL gamepad source into HIDAPI raw-HID decode (Switch/8BitDo); default false — HIDAPI per-connect init stalls the render thread for seconds on some platforms") orelse false;
 
+    // Which emsdk a wasm build must use, asserted at configure time (see the
+    // emscripten block in `addBackendGraph`). Only declared for a wasm target.
+    const emsdk_expect: ?emsdk_source.Expect = if (target.result.os.tag == .emscripten) b.option(
+        emsdk_source.Expect,
+        "emsdk_expect",
+        "Fail unless the wasm build uses this emsdk source (external = a valid EMSDK, package = sokol-zig's emsdk package)",
+    ) else null;
+
     const backend_opts: BackendOptions = .{
+        .emsdk_expect = emsdk_expect,
         .with_imgui = with_imgui,
         .dont_link_system_libs = dont_link_system_libs,
         .gamepad_enabled = gamepad_enabled,
@@ -687,17 +913,27 @@ pub fn build(b: *std.Build) void {
         // against the sokol backend's core instance and `PostFxDriver(gfx)`
         // wouldn't compile (the same core-unify seam the material seam added).
         // Lazy → only fetched when this macOS golden target is actually built.
-        const gfx_lib_mod: ?*std.Build.Module = if (b.lazyDependency("labelle_gfx", .{ .target = target, .optimize = optimize })) |dep| blk: {
+        const gfx_lib_mod: ?*std.Build.Module = if (b.dependencyLazy("labelle_gfx", .{ .target = target, .optimize = optimize })) |dep| blk: {
             const m = dep.module("labelle-gfx");
             m.addImport("labelle-core", gfx_core_mod); // unify the core diamond onto sokol's pin
+            // labelle-gfx's sub-packages that import core by name must follow,
+            // or the compile holds two `labelle-core` modules. With two
+            // different core releases that only costs a second copy; when both
+            // resolve to the same source tree (`zig build --fork=<core
+            // checkout>`, which replaces every core version in the graph) Zig
+            // rejects it: "file exists in modules 'labelle_core' and
+            // 'labelle-core'". Same as labelle-bgfx.
+            for (m.import_table.values()) |sub| {
+                if (sub.import_table.contains("labelle-core")) sub.addImport("labelle-core", gfx_core_mod);
+            }
             break :blk m;
-        } else null;
+        } else |_| null;
 
         const Golden = struct {
             fn make(
                 bb: *std.Build,
                 t: std.Build.ResolvedTarget,
-                o: std.builtin.OptimizeMode,
+                o: std.lang.Optimize,
                 smod: *std.Build.Module,
                 gmod: *std.Build.Module,
                 wmod: *std.Build.Module,
