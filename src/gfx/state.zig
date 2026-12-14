@@ -214,13 +214,27 @@ pub fn endMode2D() void {
 
 pub fn getScreenWidth() i32 {
     // Return the design canvas width so camera offset / viewport math works
-    // in design pixels (resolution-independent). Physical framebuffer size is
-    // tracked separately in screen_w/screen_h but isn't exposed here.
+    // in design pixels (resolution-independent). The physical framebuffer
+    // size is tracked separately in screen_w/screen_h; see `physicalWidth`.
     return design_w;
 }
 
 pub fn getScreenHeight() i32 {
     return design_h;
+}
+
+/// Physical framebuffer width (px): the value last passed to
+/// `setScreenSize`. Distinct from `getScreenWidth`, which reports the
+/// DESIGN canvas. labelle-gfx's `framebufferSize()` keys on
+/// `@hasDecl(Impl, "physicalWidth")` (labelle-gfx#353); same pair as
+/// labelle-bgfx.
+pub fn physicalWidth() i32 {
+    return screen_w;
+}
+
+/// Physical framebuffer height (px). See `physicalWidth`.
+pub fn physicalHeight() i32 {
+    return screen_h;
 }
 
 pub fn screenToWorld(pos: Vector2, camera: Camera2D) Vector2 {

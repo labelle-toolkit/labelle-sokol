@@ -64,8 +64,58 @@ pub const beginMode2D = state.beginMode2D;
 pub const endMode2D = state.endMode2D;
 pub const getScreenWidth = state.getScreenWidth;
 pub const getScreenHeight = state.getScreenHeight;
+// The PHYSICAL framebuffer size, as distinct from the pair above, which
+// reports the DESIGN canvas. labelle-gfx forwards `framebufferSize()` to
+// these under `@hasDecl(Impl, "physicalWidth")`; without them a game on this
+// backend cannot learn the physical size (labelle-gfx#353,
+// labelle-sokol#18). Same pair as bgfx.
+pub const physicalWidth = state.physicalWidth;
+pub const physicalHeight = state.physicalHeight;
 pub const screenToWorld = state.screenToWorld;
 pub const worldToScreen = state.worldToScreen;
+
+// The design/physical split must stay reachable from the module root
+// (labelle-sokol#18). A missing `pub const` has no symptom at the seam:
+// labelle-gfx silently falls back to the design canvas. This makes dropping
+// one a compile error, mirroring labelle-bgfx's probe.
+test "the physical surface is reachable from the module root" {
+    comptime {
+        for ([_][]const u8{ "physicalWidth", "physicalHeight" }) |name| {
+            if (!@hasDecl(@This(), name)) {
+                @compileError("sokol must re-export " ++ name ++
+                    " at the module root — labelle-gfx's framebufferSize() keys on @hasDecl " ++
+                    "and silently falls back to the DESIGN canvas without it (labelle-gfx#353)");
+            }
+        }
+        if (@TypeOf(physicalWidth) != @TypeOf(getScreenWidth) or
+            @TypeOf(physicalHeight) != @TypeOf(getScreenHeight))
+        {
+            @compileError("the physical and design accessors must share a signature");
+        }
+        if (&physicalWidth == &getScreenWidth or &physicalHeight == &getScreenHeight) {
+            @compileError("the physical and design accessors must not be the same function");
+        }
+    }
+}
+
+test "physicalWidth/physicalHeight report the framebuffer, not the design canvas" {
+    // Pure module state, no sokol context needed. Restore the defaults the
+    // other tests may rely on.
+    defer {
+        setScreenSize(800, 600);
+        setDesignSize(800, 600);
+    }
+    setDesignSize(800, 600);
+    setScreenSize(2560, 1440);
+    try std.testing.expectEqual(@as(i32, 2560), physicalWidth());
+    try std.testing.expectEqual(@as(i32, 1440), physicalHeight());
+    try std.testing.expectEqual(@as(i32, 800), getScreenWidth());
+    try std.testing.expectEqual(@as(i32, 600), getScreenHeight());
+    // setScreenSize clamps to >= 1; the accessors report the clamped value.
+    setScreenSize(0, -5);
+    try std.testing.expectEqual(@as(i32, 1), physicalWidth());
+    try std.testing.expectEqual(@as(i32, 1), physicalHeight());
+}
 
 // ── Draw primitives (Backend contract) ─────────────────────────────────
 
