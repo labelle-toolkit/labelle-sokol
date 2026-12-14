@@ -14,6 +14,8 @@ zig build -Doptimize=ReleaseFast -Ddevice=true    # aarch64-ios, compile-only
 ```
 
 The generated build resolves the SDK with `xcrun` (`backend.hook.zig`), so it
-needs Xcode with its license accepted. Both builds write `zig-out/bin/game`.
+needs Xcode with its license accepted. Both builds write one executable named
+after the project, `zig-out/bin/sokol_ios_fixture` (assembler v0.118.0+; older
+releases wrote `game`).
 Nothing is signed, wrapped in a `.app` or launched: that is the labelle-ios
 provider's job (#471 I1).

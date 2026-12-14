@@ -459,11 +459,11 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-path
       - name: Fetch the pinned assembler and generate for iOS
         env:
-          IOS_ASSEMBLER_TAG: v0.117.1
+          IOS_ASSEMBLER_TAG: v0.118.0
           # Pinned digest of that release's labelle-assembler-macos-aarch64, so
           # a moved tag or replaced asset fails here. Update it together with
           # IOS_ASSEMBLER_TAG (and `.assembler_version` in test/ios).
-          IOS_ASSEMBLER_SHA256: 92ed762c9e11d281eb9a7548ee889d43576a1126c546c871332859e32e4298d9
+          IOS_ASSEMBLER_SHA256: 754e127ff9f388c4d0b287d0110a1284ec24f565a7f3e2f8546000c85efaa5d0
         run: |
           set -euo pipefail
           base="https://github.com/labelle-toolkit/labelle-assembler/releases/download/$IOS_ASSEMBLER_TAG"
@@ -486,8 +486,12 @@ jobs:
           set -euo pipefail
           cd labelle-sokol/test/ios/.labelle/sokol_ios || exit 1
           zig build -Doptimize=ReleaseFast
-          exe=zig-out/bin/game
-          test -f "$exe" || { echo "FAIL: $exe not built"; ls -R zig-out || true; exit 1; }
+          # Since assembler v0.118.0 (#781) the iOS exe is named after the
+          # project, not `game`: expect exactly one executable in zig-out/bin.
+          bins=(zig-out/bin/*)
+          { [ "${#bins[@]}" -eq 1 ] && [ -f "${bins[0]}" ]; } \
+            || { echo "FAIL: expected one executable in zig-out/bin"; ls -R zig-out || true; exit 1; }
+          exe=${bins[0]}
           file "$exe"
           file "$exe" | grep -q 'Mach-O 64-bit executable arm64' || { echo "FAIL: not an arm64 Mach-O"; exit 1; }
           # The simulator platform, not macOS or a device (LC_BUILD_VERSION).
@@ -501,8 +505,10 @@ jobs:
           cd labelle-sokol/test/ios/.labelle/sokol_ios || exit 1
           rm -rf zig-out
           zig build -Doptimize=ReleaseFast -Ddevice=true
-          exe=zig-out/bin/game
-          test -f "$exe" || { echo "FAIL: $exe not built"; ls -R zig-out || true; exit 1; }
+          bins=(zig-out/bin/*)
+          { [ "${#bins[@]}" -eq 1 ] && [ -f "${bins[0]}" ]; } \
+            || { echo "FAIL: expected one executable in zig-out/bin"; ls -R zig-out || true; exit 1; }
+          exe=${bins[0]}
           file "$exe"
           file "$exe" | grep -q 'Mach-O 64-bit executable arm64' || { echo "FAIL: not an arm64 Mach-O"; exit 1; }
           otool -l "$exe" > "$RUNNER_TEMP/ios-dev-loadcmds.txt"
