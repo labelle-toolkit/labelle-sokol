@@ -13,38 +13,25 @@ pub fn setup(_: anytype) void {
 }
 
 const std = @import("std");
-const engine = @import("labelle-engine");
 const window = @import("backend_window");
 const android = @import("android");
-extern "c" fn __android_log_write(priority: c_int, tag: [*:0]const u8, text: [*:0]const u8) c_int;
 extern "c" fn getenv(name: [*:0]const u8) ?[*:0]const u8;
-var elapsed: f32 = 0;
 var reported = false;
-var captured = false;
 
-// Released assembler 0.116's callback loop does not poll screenshot requests
-// or route Zig stderr to logcat. This fixture observes the shared runtime and
-// drives the engine's capture request through its real backend readback.
-pub fn tick(_: anytype, dt: f32) void {
-    elapsed += dt;
+// Reports through `std.log`, which the generated Android root routes to logcat
+// (tag `labelle`, labelle-assembler#767), so these lines double as a check that
+// the routing works. The screenshot request needs nothing from this script:
+// the generated callback loop polls it and captures through the backend.
+const log = std.log.scoped(.provider_probe);
+
+pub fn tick(_: anytype, _: f32) void {
     if (!reported and android.aaudio.framesMixed() > 0) {
         reported = true;
-        _ = __android_log_write(4, "ProviderProbe", "android: AAudio started (shared callback frames > 0)");
-        var buf: [1024]u8 = undefined;
-        const surface = std.fmt.bufPrintZ(&buf, "sokol surface init: {d}x{d}", .{ window.width(), window.height() }) catch unreachable;
-        _ = __android_log_write(4, "ProviderProbe", surface);
+        log.info("android: AAudio started (shared callback frames > 0)", .{});
+        log.info("sokol surface init: {d}x{d}", .{ window.width(), window.height() });
         for ([_][:0]const u8{ "LABELLE_SCENE", "LABELLE_SCREENSHOT_PATH", "LABELLE_SCREENSHOT_AFTER_SEC" }) |name| {
             if (getenv(name)) |value| {
-                const line = std.fmt.bufPrintZ(&buf, "android: {s}={s} (observed environment)", .{ name, std.mem.span(value) }) catch continue;
-                _ = __android_log_write(4, "ProviderProbe", line);
-            }
-        }
-    }
-    if (!captured) {
-        if (engine.requestedScreenshot()) |request| {
-            if (elapsed >= request.after_sec) {
-                window.takeScreenshot(request.path);
-                captured = true;
+                log.info("android: {s}={s} (observed environment)", .{ name, std.mem.span(value) });
             }
         }
     }

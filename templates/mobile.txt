@@ -1,5 +1,51 @@
 const BackendGfxType = @import("backend_gfx");
 
+const mobile_is_android = @import("builtin").target.abi == .android or
+    @import("builtin").target.abi == .androideabi;
+
+// Route Zig `std.log` to Android logcat (tag "labelle"), as the bgfx Android
+// template does (labelle-assembler#767). Without a `logFn`, std.log writes to
+// stderr, which is invisible in `adb logcat`, so backend and game diagnostics
+// (including "screenshot saved to ...") never reach the device log. This is
+// the generated root module, so it covers std.log in the engine, backend and
+// game alike. iOS keeps the default.
+pub const std_options: std.Options = if (mobile_is_android) .{ .logFn = androidLogFn } else .{};
+
+extern "c" fn __android_log_write(prio: c_int, tag: [*:0]const u8, text: [*:0]const u8) c_int;
+
+fn androidLogFn(
+    comptime level: std.log.Level,
+    comptime scope: @EnumLiteral(),
+    comptime format: []const u8,
+    args: anytype,
+) void {
+    var buf: [1024]u8 = undefined;
+    const prefix = if (scope == .default) "" else @tagName(scope) ++ ": ";
+    const text = std.fmt.bufPrint(buf[0 .. buf.len - 1], prefix ++ format, args) catch {
+        _ = __android_log_write(5, "labelle", "(log line truncated)");
+        return;
+    };
+    buf[text.len] = 0;
+    // ANDROID_LOG_*: DEBUG=3, INFO=4, WARN=5, ERROR=6.
+    const prio: c_int = switch (level) {
+        .debug => 3,
+        .info => 4,
+        .warn => 5,
+        .err => 6,
+    };
+    _ = __android_log_write(prio, "labelle", buf[0..text.len :0]);
+}
+
+// Screenshot request (labelle-cli#227, labelle-assembler#767). On Android,
+// `labelle run --platform=android --screenshot=<name> --after=<s>` delivers
+// `LABELLE_SCREENSHOT_PATH` / `LABELLE_SCREENSHOT_AFTER_SEC` as launch-intent
+// extras, which `launch_intent_env.apply()` turns into environment variables
+// for debuggable builds only. `init()` reads the request once; `frame()` fires
+// it once the delay has passed. Android only: iOS has no launcher that sets
+// these.
+var screenshot_req: ?@import("labelle-engine").ScreenshotRequest = null;
+var screenshot_start_ns: i128 = 0;
+
 {{module_vars}}var g: AssembledGame = undefined;
 {{hooks_init_block}}
 var gpa = std.heap.DebugAllocator(.{}).init;
@@ -19,7 +65,20 @@ export fn init() callconv(.c) void {
 
     g.setHooks(&hooks);
     g.setScreenHeight(@as(f32, @floatFromInt(screen_h)));
-{{preview_setup}}{{init_code}}    // Initialize the Android gamepad subsystem: registers the forwarded-event
+{{preview_setup}}{{init_code}}    // Read the screenshot request AFTER the project's setup and scene load,
+    // and start the delay clock here too, so slow device-side init does not
+    // eat the requested `--after` delay (same as the bgfx Android template).
+    // A relative path is resolved into the app's files dir; see
+    // `window.resolveScreenshotPath`.
+    if (comptime mobile_is_android) {
+        if (@import("labelle-engine").requestedScreenshot()) |req| {
+            if (window.resolveScreenshotPath(req.path)) |path| {
+                screenshot_req = .{ .path = path, .after_sec = req.after_sec };
+            }
+        }
+        screenshot_start_ns = @import("labelle-engine").nowNs();
+    }
+    // Initialize the Android gamepad subsystem: registers the forwarded-event
     // callback and runs the JNI InputManager enumeration so pads already
     // connected at launch are detected (labelle-engine#261). Comptime no-op on
     // non-Android sokol targets (desktop/wasm), so this is safe everywhere.
@@ -67,7 +126,22 @@ export fn frame() callconv(.c) void {
     // overdraw bug this ordering fixes.
     window.flushScene();
 {{gui_draw_code}}{{preview_readback}}    window.endFrame();
-{{preview_readback_post}}    // Clear edge-triggered key/button/touch state AFTER scripts had a chance
+{{preview_readback_post}}    // Fire the screenshot exactly once, after the configured delay. Same spot
+    // as desktop.txt: after `endFrame` (sg.commit) and before sokol_app
+    // presents, so the back buffer holds this frame. Unlike desktop, don't
+    // quit afterwards: an Android activity has no `--ticks` exit, and the
+    // harness stops the app once the file has landed.
+    if (comptime mobile_is_android) {
+        if (screenshot_req) |req| {
+            const now_ns: i128 = @import("labelle-engine").nowNs();
+            const elapsed_sec: f32 = @as(f32, @floatFromInt(@as(i64, @intCast(now_ns - screenshot_start_ns)))) / 1_000_000_000.0;
+            if (elapsed_sec >= req.after_sec) {
+                window.takeScreenshot(req.path);
+                screenshot_req = null;
+            }
+        }
+    }
+    // Clear edge-triggered key/button/touch state AFTER scripts had a chance
     // to read it. See the matching comment in desktop.txt — same invariant.
     @import("backend_input").newFrame();
 }

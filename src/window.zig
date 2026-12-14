@@ -188,6 +188,47 @@ pub fn takeScreenshot(path: [:0]const u8) void {
     std.log.info("screenshot saved to {s} ({d}x{d})", .{ path, w, h });
 }
 
+/// Pure path policy for the Android screenshot knob (host-tested).
+pub const knob_path = @import("screenshot/knob_path.zig");
+
+/// The leading fields of the NDK's `ANativeActivity` (`android/native_activity.h`),
+/// up to `internalDataPath`. The layout is part of the NDK's stable C ABI.
+/// Declared here rather than pulling the NDK header into this module, which
+/// otherwise has no C import on Android.
+const ANativeActivityPrefix = extern struct {
+    callbacks: ?*anyopaque,
+    vm: ?*anyopaque,
+    env: ?*anyopaque,
+    clazz: ?*anyopaque,
+    internalDataPath: ?[*:0]const u8,
+};
+
+/// The activity's private files dir (`/data/data/<package>/files`), or null
+/// before sokol has an activity and on every non-Android target.
+fn androidInternalDataPath() ?[]const u8 {
+    if (comptime !(builtin.target.abi == .android or builtin.target.abi == .androideabi)) return null;
+    const raw = sapp.androidGetNativeActivity() orelse return null;
+    const activity: *const ANativeActivityPrefix = @ptrCast(@alignCast(raw));
+    const dir = activity.internalDataPath orelse return null;
+    return std.mem.span(dir);
+}
+
+var screenshot_path_buf: [512]u8 = undefined;
+
+/// Resolve an Android `LABELLE_SCREENSHOT_PATH` value into the path to write
+/// (labelle-assembler#767). Absolute → verbatim; relative → inside the app's
+/// files dir, where `adb exec-out run-as <package> cat files/<name>` reads it
+/// back (the process's working directory is `/`, which it cannot write).
+/// Returns null and logs when the value is refused; a bad knob means "no
+/// screenshot", never a crash or a write outside the files dir. The result
+/// points into a module buffer that the next call overwrites.
+pub fn resolveScreenshotPath(raw: []const u8) ?[:0]const u8 {
+    return knob_path.resolve(&screenshot_path_buf, androidInternalDataPath(), raw) catch |err| {
+        std.log.err("LABELLE_SCREENSHOT_PATH '{s}' ignored ({s})", .{ raw, @errorName(err) });
+        return null;
+    };
+}
+
 // ── Per-backend readback helpers ─────────────────────────────────────
 // Each helper returns `false` on any failure path; the main
 // `takeScreenshot` switch logs and aborts cleanly. The Metal / GL /
