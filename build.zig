@@ -516,6 +516,17 @@ pub fn build(b: *std.Build) void {
     });
     test_step.dependOn(&b.addRunArtifact(astc_run).step);
 
+    // Android screenshot-knob path policy (labelle-assembler#767): pure std,
+    // so it EXECUTES on the host even though it only matters on a device.
+    const knob_path_run = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/screenshot/knob_path.zig"),
+            .target = host_target,
+            .optimize = optimize,
+        }),
+    });
+    test_step.dependOn(&b.addRunArtifact(knob_path_run).step);
+
     // audio.zig's tests (decodeAudio dispatching on file_type, Sound layout
     // invariants, the OGG/WAV decoder) via a test binary off audio_mod. This
     // pulls in the full sokol module graph so it only builds when the host has
@@ -663,6 +674,7 @@ pub fn build(b: *std.Build) void {
     for (host_checks) |check| test_host_step.dependOn(&b.addRunArtifact(check).step);
     // `astc_run` is already host-targeted by construction.
     test_host_step.dependOn(&b.addRunArtifact(astc_run).step);
+    test_host_step.dependOn(&b.addRunArtifact(knob_path_run).step);
 
     // ── Material golden harness (labelle-gfx#305, Phase 3 — full set) ────────
     // `zig build material-golden`       — render the FIXED 10-column scene

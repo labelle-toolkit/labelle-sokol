@@ -26,11 +26,13 @@ clean machine, `labelle providers fetch` (or `labelle install`) downloads the
 archive the lock pins before `generate`/`run`.
 
 `audio_probe.zig` opens the actual shared AAudio sink with silent PCM. Its
-`ProviderProbe` logcat messages report nonzero shared callback frames, surface
-size, and the intent-derived environment. Since assembler v0.116's Sokol
-callback loop does not poll screenshot requests or route Zig stderr to logcat,
-the fixture also drives `engine.requestedScreenshot()` through the backend's
-real framebuffer capture. This is not an Android compositor screenshot.
+`provider_probe:` messages report nonzero shared callback frames, surface
+size, and the intent-derived environment. They go through `std.log`, which the
+Sokol Android template routes to logcat under the `labelle` tag
+(labelle-assembler#767), so seeing them also checks that routing. The same
+template polls the engine's screenshot request and captures through the
+backend's real framebuffer readback (not an Android compositor screenshot);
+`screenshot saved to ...` is logged when the file lands.
 
 To request capture on a fresh launch (without removing app data):
 
@@ -42,6 +44,11 @@ adb shell am start -n com.labelle.sokol_provider/android.app.NativeActivity \
   --es LABELLE_SCREENSHOT_AFTER_SEC 3
 adb exec-out run-as com.labelle.sokol_provider cat files/provider-capture.bmp > provider-capture.bmp
 ```
+
+A relative `LABELLE_SCREENSHOT_PATH` (for example `provider-capture.bmp`, as
+`labelle run --platform=android --screenshot=provider-capture.bmp --after=3s`
+passes it) lands in the same `files/` dir. Screenshot extras are honoured on
+debuggable builds only.
 
 Wait at least 3 seconds before retrieving capture and 30 seconds before
 checking `adb shell pidof com.labelle.sokol_provider`. Exercise HOME then
