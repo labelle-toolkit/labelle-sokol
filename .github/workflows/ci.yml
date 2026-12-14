@@ -12,7 +12,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,7 +78,7 @@ jobs:
     name: sokol desktop example generate + build
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
       - name: Checkout labelle-sokol
         uses: actions/checkout@v4
@@ -163,7 +163,7 @@ jobs:
     name: sokol + imgui desktop example generate + build
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
       - name: Checkout labelle-sokol
         uses: actions/checkout@v4
@@ -256,7 +256,7 @@ jobs:
     name: gamepad-android example .so cross-build
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 15
     steps:
       - name: Checkout labelle-sokol
         uses: actions/checkout@v4
@@ -357,7 +357,7 @@ jobs:
   android-provider:
     name: Android provider D11
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -441,7 +441,7 @@ jobs:
   ios-build:
     name: iOS build (simulator + device, compile-only)
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
