@@ -70,8 +70,8 @@ jobs:
   # Verifies the sokol backend works end-to-end through the toolkit against THIS
   # repo's code: the example pins its backend to `local:../..` (this checkout) via
   # `.backend_package`, released core/engine/gfx (fetched), and the assembler/cli as
-  # siblings built from main. Runs on macOS (sokol desktop → Metal). Build-only —
-  # produces the `example_sokol` binary; no windowed run. (A headless-screenshot
+  # siblings built from their last Zig 0.16 releases (#39). Runs on macOS (sokol
+  # desktop → Metal). Build-only — produces the `example_sokol` binary; no windowed run. (A headless-screenshot
   # smoke check is a possible follow-up: sokol is the one backend that can render
   # with no GUI session, assembler >=0.53.)
   example-build:
@@ -86,28 +86,25 @@ jobs:
           path: labelle-sokol
           persist-credentials: false
 
-      - name: Checkout labelle-assembler (main)
+      # Pinned to the last assembler release on Zig 0.16 (#39). Assembler main
+      # needs Zig 0.17.1, which this repo cannot move to yet (sokol-zig is not
+      # migrated). Move back to main together with the Zig 0.17.1 bump.
+      - name: Checkout labelle-assembler (v0.127.1)
         uses: actions/checkout@v4
         with:
           repository: labelle-toolkit/labelle-assembler
-          ref: main
+          ref: v0.127.1
           path: labelle-assembler
           persist-credentials: false
 
-      - name: Checkout labelle-cli (main)
+      # Last labelle-cli release on Zig 0.16 (main needs 0.17.1, #39). It has
+      # no labelle-gui dependency, so no labelle-gui checkout is needed.
+      - name: Checkout labelle-cli (v4.1.3)
         uses: actions/checkout@v4
         with:
           repository: labelle-toolkit/labelle-cli
-          ref: main
+          ref: v4.1.3
           path: labelle-cli
-          persist-credentials: false
-
-      - name: Checkout labelle-gui for the labelle-cli build
-        uses: actions/checkout@v4
-        with:
-          repository: labelle-toolkit/labelle-gui
-          ref: main
-          path: labelle-cli/zig-pkg/labelle-gui
           persist-credentials: false
 
       - uses: mlugg/setup-zig@v2
@@ -171,28 +168,25 @@ jobs:
           path: labelle-sokol
           persist-credentials: false
 
-      - name: Checkout labelle-assembler (main)
+      # Pinned to the last assembler release on Zig 0.16 (#39). Assembler main
+      # needs Zig 0.17.1, which this repo cannot move to yet (sokol-zig is not
+      # migrated). Move back to main together with the Zig 0.17.1 bump.
+      - name: Checkout labelle-assembler (v0.127.1)
         uses: actions/checkout@v4
         with:
           repository: labelle-toolkit/labelle-assembler
-          ref: main
+          ref: v0.127.1
           path: labelle-assembler
           persist-credentials: false
 
-      - name: Checkout labelle-cli (main)
+      # Last labelle-cli release on Zig 0.16 (main needs 0.17.1, #39). It has
+      # no labelle-gui dependency, so no labelle-gui checkout is needed.
+      - name: Checkout labelle-cli (v4.1.3)
         uses: actions/checkout@v4
         with:
           repository: labelle-toolkit/labelle-cli
-          ref: main
+          ref: v4.1.3
           path: labelle-cli
-          persist-credentials: false
-
-      - name: Checkout labelle-gui for the labelle-cli build
-        uses: actions/checkout@v4
-        with:
-          repository: labelle-toolkit/labelle-gui
-          ref: main
-          path: labelle-cli/zig-pkg/labelle-gui
           persist-credentials: false
 
       - uses: mlugg/setup-zig@v2
@@ -264,11 +258,14 @@ jobs:
           path: labelle-sokol
           persist-credentials: false
 
-      - name: Checkout labelle-assembler (main)
+      # Pinned to the last assembler release on Zig 0.16 (#39). Assembler main
+      # needs Zig 0.17.1, which this repo cannot move to yet (sokol-zig is not
+      # migrated). Move back to main together with the Zig 0.17.1 bump.
+      - name: Checkout labelle-assembler (v0.127.1)
         uses: actions/checkout@v4
         with:
           repository: labelle-toolkit/labelle-assembler
-          ref: main
+          ref: v0.127.1
           path: labelle-assembler
           persist-credentials: false
 
