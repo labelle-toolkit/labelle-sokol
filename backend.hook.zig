@@ -454,7 +454,7 @@ pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) *std.Build.Step.Install
     // "emcc" also hides the resolved path in the log.
     const emcc = std.Build.Step.Run.create(b, "emcc");
     emcc.addFileArg(emTool(b, options.emsdk, "emcc"));
-    if (options.optimize == .Debug) {
+    if (options.optimize == .debug) {
         emcc.addArgs(&.{ "-Og", "-sSAFE_HEAP=1", "-sSTACK_OVERFLOW_CHECK=1" });
     } else {
         // Non-Debug: optimize. Emscripten DEFAULTS assertions off (ASSERTIONS=0)
@@ -462,12 +462,12 @@ pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) *std.Build.Step.Install
         // build) requires setting -sASSERTIONS=1 EXPLICITLY — merely omitting
         // -sASSERTIONS=0 would still leave them off. ReleaseFast/ReleaseSmall
         // disable them for the fastest/smallest builds.
-        if (options.optimize == .ReleaseSafe) {
+        if (options.optimize == .safe) {
             emcc.addArg("-sASSERTIONS=1");
         } else {
             emcc.addArg("-sASSERTIONS=0");
         }
-        if (options.optimize == .ReleaseSmall) {
+        if (options.optimize == .small) {
             emcc.addArg("-Oz");
         } else {
             emcc.addArg("-O3");
@@ -699,7 +699,7 @@ test "requireAndroidSdk: present value is returned; null is a hard error (no 34 
         .root_module = undefined,
         .root_artifact = undefined,
         .target = undefined,
-        .optimize = .Debug,
+        .optimize = .debug,
         .platform = .android,
         .ios_sdk_path = null,
         .android_target_sdk = 30,
@@ -859,7 +859,7 @@ test "requireIosSdk: present path is returned; null is a hard error (no silent s
         .root_module = undefined,
         .root_artifact = undefined,
         .target = undefined,
-        .optimize = .Debug,
+        .optimize = .debug,
         .platform = .ios,
         .ios_sdk_path = "/Xcode/iPhoneSimulator.sdk",
         .android_target_sdk = null,

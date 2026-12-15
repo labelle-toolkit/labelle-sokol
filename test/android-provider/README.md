@@ -1,15 +1,14 @@
 # Sokol Android provider fixture
 
-Uses the local Sokol backend beside the released `android` v0.2.0 plugin.
-The CI D11 job runs the released assembler v0.116.1 on a clean runner:
+Uses the local Sokol backend beside the released `android` v0.8.0 plugin.
+The CI D11 job runs the released assembler v0.134.0 on a clean runner:
 `install` fetches the pinned packages, then `generate`. It checks that each
 shared JNI helper is defined once, comes from `deps/labelle-android`, and
 that no Android callback remains unresolved.
 The fixture deliberately disables gamepad polling to cover the native-loader
 failure caused by omitting the JNI event receivers in that configuration.
 
-For runtime acceptance, use Zig 0.16.0, the provider CLI built from
-`development` (9e4625623fa2, cli#444, or later) with `-Dversion=2.0.0`, and
+For runtime acceptance, use Zig 0.17.1, labelle-cli >= 5.3.0, and
 an authorized arm64 device/emulator:
 
 ```sh

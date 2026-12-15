@@ -2,12 +2,12 @@
     .fingerprint = 0x312df839bf864b91,
     .name = .labelle_sokol,
     .version = "0.9.0",
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         // Shared Android runtime services own their JNI and NDK wiring (#27).
         .labelle_android = .{
-            .url = "https://github.com/labelle-toolkit/labelle-android/archive/refs/tags/v0.2.0.tar.gz",
-            .hash = "labelle_android-0.2.0-sErgQhOvDgDBEqwMU4h1VZY1tTVpsUnnw1qXaabKT438",
+            .url = "https://github.com/labelle-toolkit/labelle-android/archive/refs/tags/v0.8.0.tar.gz",
+            .hash = "labelle_android-0.8.0-sErgQhi0EgDd7eKgtY4JtslNMp-_GcSAp8mb9z_l2lJL",
         },
         // Shared windowless-SDL desktop gamepad source (core#28). In-tree
         // sub-package shared with the raylib backend via a relative path — the
@@ -15,8 +15,8 @@
         // input backend routes gamepad through it; Android keeps the shared
         // android_gamepad source below.
         .labelle_sdl_gamepad = .{
-            .url = "https://github.com/labelle-toolkit/labelle-sdl-gamepad/archive/refs/tags/v0.1.0.tar.gz",
-            .hash = "labelle_sdl_gamepad-0.1.0-zOpuDcSwAABZaICKS4AEVvghHnZSNDyls-wzdnYc6cLQ",
+            .url = "https://github.com/labelle-toolkit/labelle-sdl-gamepad/archive/refs/tags/v0.2.0.tar.gz",
+            .hash = "labelle_sdl_gamepad-0.2.0-zOpuDYGyAABiBcOXYIlpLD4UO4zBZN7tokRxKKzziwgG",
         },
         // Shared Android gamepad source (#310 Stage 4). In-tree sub-package
         // shared with the bgfx backend: the per-device STATE machine
@@ -26,8 +26,8 @@
         // Android (where the NDK sysroot is wired). Off Android nothing here is
         // referenced.
         .labelle_android_gamepad = .{
-            .url = "https://github.com/labelle-toolkit/labelle-android-gamepad/archive/refs/tags/v0.1.0.tar.gz",
-            .hash = "labelle_android_gamepad-0.1.0-aniuyr7OAADukHTeqRqavrEvsUDAutllmC2KJDek0Ox9",
+            .url = "https://github.com/labelle-toolkit/labelle-android-gamepad/archive/refs/tags/v0.2.0.tar.gz",
+            .hash = "labelle_android_gamepad-0.2.0-aniuyh4GAQCa7cfRWC2BvqGBhpv43HJkyhsotfC_AHO4",
         },
         // Gamepad event contract (GamepadEvent / GamepadDescription, core#18)
         // unified onto the shared sdl_gamepad module — and, on desktop Linux
@@ -35,23 +35,23 @@
         // the udev/evdev gamepad STATE source (gamepad_source.Source.update/
         // isButtonDown/…, which landed in v1.16.0; v1.15.0 was detection-only).
         //
-        // v1.32.0 adds the 5th `MaterialEffect` tag `pixel_water` plus its own
+        // v1.32.0 added the 5th `MaterialEffect` tag `pixel_water` plus its own
         // optional draw decl (`pixel_water_fn_decl` = "drawTextureProPixelWater",
-        // core#78), which src/gfx/material.zig declines.
+        // core#78), which src/gfx/material.zig declines; v2.0.0 removed it
+        // again. v3.0.0 is the Zig 0.17.1 line (no API change from v2.2.0).
         //
         // NOT A FLOOR. This pin is only what THIS repo's own `zig build test`
         // compiles against; a generated game's `build_fragments/backend_dep.txt`
         // overrides the gfx module's `labelle-core` with the GAME's core (the
         // core diamond), so src/gfx/material.zig must keep compiling against any
-        // core from v1.25.0 — where the material seam first appears — on up. It
-        // does: the `pixel_water` tag and decl are reached only behind that
-        // file's `has_pixel_water` comptime probe, and the effect switches route
-        // the unsupported group through `else` rather than naming a tag older
-        // enums lack. Verified by building this repo against core v1.28.0 and
-        // v1.31.0 (the seam test skips there; everything else passes).
+        // core the game can pin. On Zig 0.17.1 that is core v3.0.0 on up (the
+        // earlier lines do not build on 0.17). The `pixel_water` tag and decl
+        // are still reached only behind that file's `has_pixel_water` comptime
+        // probe, and the effect switches route the unsupported group through
+        // `else` rather than naming a tag a given enum may lack.
         .labelle_core = .{
-            .url = "https://github.com/labelle-toolkit/labelle-core/archive/refs/tags/v1.32.0.tar.gz",
-            .hash = "labelle_core-1.32.0-OauRcEK_BwBqC6MEsf3Bxqdo_kGeF2DRrwJbJWqspkoT",
+            .url = "https://github.com/labelle-toolkit/labelle-core/archive/refs/tags/v3.0.0.tar.gz",
+            .hash = "labelle_core-3.0.0-OauRcEe0BwC1BFH2V78iHixmFD8WIoyqWA_-DlkjsXIO",
         },
         .sokol = .{
             // ⚠ LOCKSTEP: this commit MUST equal labelle-imgui's sokol
@@ -59,8 +59,11 @@
             // exactly — mismatched commits trigger duplicate-module errors
             // across consumers that pull both labelle-imgui and
             // labelle-assembler (see labelle-assembler#207). Both were
-            // 887b30f; this PR (labelle-assembler#250) bumped to ba7363f, now to 2114f00 (GLES3 ASTC ext fix, sokol-zig#3).
-            // labelle-imgui MUST bump to 2114f00 in the same change set.
+            // 887b30f; labelle-assembler#250 bumped to ba7363f, then 2114f00
+            // (GLES3 ASTC ext fix, sokol-zig#3), now ae964ee (Zig 0.17.1
+            // support, sokol-zig#4; labelle-sokol#43).
+            // labelle-imgui MUST bump to ae964ee in the same change set
+            // (labelle-imgui#65).
             //
             // Pinned to the labelle-toolkit fork of sokol-zig. The fork adds,
             // on top of upstream floooh/sokol-zig @ 8b1a651:
@@ -81,8 +84,8 @@
             //       backward compatible for imgui too.
             //
             // Bumping requires `zig fetch --save=sokol <url>`.
-            .url = "https://github.com/labelle-toolkit/sokol-zig/archive/2114f00976bf0b00bc1e1ced7a6d01d59f679e8c.tar.gz",
-            .hash = "sokol-0.1.0-pb1HKx2mNwBtmW1xhHMfc0uxkmcvjrVG_IUmSqTrwjjn",
+            .url = "https://github.com/labelle-toolkit/sokol-zig/archive/ae964ee8fcfde4443a16d6d6418ff39dc941f575.tar.gz",
+            .hash = "sokol-0.1.0-pb1HK-elNwBWxT6QtOnAs3r3brEdrmDcuHcLw9X8s4PW",
         },
         // emsdk is needed at WASM build time so we can plumb the
         // sysroot include path through to `stb_image_impl.c`. The
@@ -97,8 +100,8 @@
             .lazy = true,
         },
         .labelle_audio = .{
-            .url = "https://github.com/labelle-toolkit/labelle-audio/archive/refs/tags/v0.4.2.tar.gz",
-            .hash = "labelle_audio-0.4.2-QQRmYPTbBABcweqfq5lBsZsOS6Z4EnQ0qDXdESuITDrz",
+            .url = "https://github.com/labelle-toolkit/labelle-audio/archive/refs/tags/v0.7.0.tar.gz",
+            .hash = "labelle_audio-0.7.0-QQRmYELHCACiVWPzRkz1YHi_w9PKmMko3J6pHmUMXnzh",
         },
         // labelle-gfx (TEST/GOLDEN-ONLY, labelle-gfx#305 Phase 3). The real
         // backend-agnostic gfx library, pulled in ONLY to drive its
@@ -107,15 +110,22 @@
         // on it: gfx deps `labelle-core`, sokol deps `labelle-core`, and
         // labelle-gfx is BACKEND-AGNOSTIC (deps core, NOT sokol), so there is no
         // cycle. build.zig overrides labelle-gfx's own `labelle-core` onto the
-        // sokol backend's core pin (v1.32.0) so the diamond unifies at the SOURCE
+        // sokol backend's core pin (v3.0.0) so the diamond unifies at the SOURCE
         // level — otherwise `PostPass`/`RenderTargetId` from gfx's core instance
         // would not type-check against sokol's core instance and
         // `PostFxDriver(gfx_backend)` wouldn't compile. Desktop/macOS only (the
         // golden is a GPU + surfaceless test), so marked lazy.
         .labelle_gfx = .{
-            .url = "https://github.com/labelle-toolkit/labelle-gfx/archive/refs/tags/v1.28.1.tar.gz",
-            .hash = "labelle_gfx-1.28.1-nMpCPI2pBQCPfV_vGRxZPkxx8KKHQHxskJfY8HC4kOWE",
+            .url = "https://github.com/labelle-toolkit/labelle-gfx/archive/refs/tags/v3.1.1.tar.gz",
+            .hash = "labelle_gfx-3.1.1-nMpCPMaBDwCPXA3Riu-QBcoqH1YgOSC-leDNEMDc45Zx",
             .lazy = true,
+        },
+        // translate-c as a build-graph package (Zig 0.17 removed `@cImport`):
+        // build.zig translates `src/stb_shim.h` into the `stb_c` module that
+        // src/gfx/texture.zig imports. Same pin as labelle-bgfx/labelle-audio.
+        .translate_c = .{
+            .url = "git+https://codeberg.org/ziglang/translate-c?ref=zig-0.17.x#cfac21f3199b2b02ce3fd7db652aa456421fe4ab",
+            .hash = "translate_c-2.0.2-Q_BUWvBNBwDnyehSiuAJmdFcMYHYGA-Jc3KiYdrV2Dqx",
         },
     },
     .paths = .{

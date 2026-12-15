@@ -221,7 +221,7 @@ pub fn addCheckStep(b: *std.Build, target: std.Build.ResolvedTarget, sdl_needed:
         const mod = b.createModule(.{
             .root_source_file = b.path("sdl2_link.zig"),
             .target = target,
-            .optimize = .Debug,
+            .optimize = .debug,
             .link_libc = true,
         });
         if (sdl_needed) link(b, mod, opts);

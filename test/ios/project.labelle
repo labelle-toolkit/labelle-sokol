@@ -6,6 +6,6 @@
     .gamepad = .none, .ecs = .mock, .y_axis = .up,
     .initial_prefab = "main", .states = .{"playing"},
     .layers = .{ .{ .name = "hud", .order = 0, .space = .screen } },
-    .core_version = "2.1.0", .engine_version = "3.4.1", .gfx_version = "2.2.0",
-    .assembler_version = "0.118.0",
+    .core_version = "3.0.0", .engine_version = "5.2.0", .gfx_version = "3.1.1",
+    .assembler_version = "0.134.0",
 }

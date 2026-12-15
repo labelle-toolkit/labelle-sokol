@@ -78,11 +78,11 @@ const known_effects = [_][]const u8{
     "pixel_water",
 };
 comptime {
-    for (@typeInfo(MaterialEffect).@"enum".fields) |f| {
+    for (@typeInfo(MaterialEffect).@"enum".field_names) |name| {
         for (known_effects) |known| {
-            if (std.mem.eql(u8, f.name, known)) break;
+            if (std.mem.eql(u8, name, known)) break;
         } else @compileError("labelle-sokol material seam: unhandled MaterialEffect tag '" ++
-            f.name ++ "' — route it in src/gfx/material.zig (materialSupported, uniformSize, " ++
+            name ++ "' — route it in src/gfx/material.zig (materialSupported, uniformSize, " ++
             "effectIndex, drawTextureProMaterial's aux switch and flush's pipeline switch), " ++
             "then add it to `known_effects`.");
     }
@@ -859,7 +859,7 @@ test "the material seam compiles against a pre-v1.32.0 app core" {
     // exactly what the comptime guard at the top of the file checks), and the
     // curated four this backend implements must be present on ANY core new
     // enough to have the seam at all — `pixel_water` deliberately is not.
-    try std.testing.expect(@typeInfo(MaterialEffect).@"enum".fields.len <= known_effects.len);
+    try std.testing.expect(@typeInfo(MaterialEffect).@"enum".field_names.len <= known_effects.len);
     try std.testing.expect(@hasField(MaterialEffect, "flash"));
     try std.testing.expect(@hasField(MaterialEffect, "none"));
     // The probe must track the linked core, not this repo's pin.

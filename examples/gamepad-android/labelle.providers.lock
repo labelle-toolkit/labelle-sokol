@@ -1,12 +1,13 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "registry": "https://raw.githubusercontent.com/labelle-toolkit/labelle-registry/main/providers.v3.json",
   "providers": [
     {
       "package": "android",
       "repo": "labelle-toolkit/labelle-android",
-      "version": "0.2.0",
-      "commit": "8caa8aa16237d5d2f1cc3ee5cfa195ab5194768c",
-      "sha256": "bae68d39bedbef0ea6ed5607584e2398fab254bb5e0bf746a825781b52907b75"
+      "version": "0.8.0",
+      "commit": "2259e33f6e7d35a3644329ffe52142a56237313e",
+      "sha256": "91500cf22a07eac9dfb05e90addc06e1be8be891d4ae0de7e5494a14fc85d54e"
     }
   ]
 }

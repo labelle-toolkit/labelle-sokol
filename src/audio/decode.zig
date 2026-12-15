@@ -54,6 +54,7 @@ pub const Sound = extern struct {
 ///   - "wav" → the pure-Zig overflow-safe `wav.decode` (drops the old dr_wav
 ///     C dependency).
 ///   - "ogg" → `stb_vorbis` (open_memory + get_samples_short_interleaved).
+///   - "mp3" → the vendored `dr_mp3` (shared module, labelle-audio >= v0.6).
 ///   - anything else → `error.AudioUnsupportedFormat`.
 ///
 /// Error-name surface (shared module): empty input → `error.AudioEmptyInput`,
@@ -83,7 +84,13 @@ test "decodeAudio rejects empty data" {
 test "decodeAudio rejects unknown file_type" {
     const fake = "anything";
     try testing.expectError(error.AudioUnsupportedFormat, decodeAudio("flac", fake, testing.allocator));
-    try testing.expectError(error.AudioUnsupportedFormat, decodeAudio("mp3", fake, testing.allocator));
+    try testing.expectError(error.AudioUnsupportedFormat, decodeAudio("opus", fake, testing.allocator));
+}
+
+test "decodeAudio routes mp3 to the shared decoder" {
+    // The shared module decodes MP3 since labelle-audio v0.6 (dr_mp3), so
+    // garbage MP3 bytes are a decode failure, not an unsupported format.
+    try testing.expectError(error.AudioDecodeFailed, decodeAudio("mp3", "anything", testing.allocator));
 }
 
 test "decodeAudio surfaces a parse error on garbage wav input" {

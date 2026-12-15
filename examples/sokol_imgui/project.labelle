@@ -24,16 +24,19 @@
         .{ .name = "sprites", .json = "assets/sprites.json", .texture = "assets/sprites.png" },
     },
     .plugins = .{
-        .{ .name = "imgui", .repo = "github.com/labelle-toolkit/labelle-imgui", .version = "0.10.0" },
+        // 0.19.0: the first labelle-imgui release whose sokol bridge pins
+        // sokol-zig ae964ee, the same commit as this repo (LOCKSTEP, see
+        // build.zig.zon; labelle-imgui#65). Zig 0.17.1 needs it.
+        .{ .name = "imgui", .repo = "github.com/labelle-toolkit/labelle-imgui", .version = "0.19.0" },
     },
     .layers = .{
         .{ .name = "background", .order = 0, .space = .screen },
         .{ .name = "world", .order = 1, .space = .world },
         .{ .name = "ui", .order = 2, .space = .screen },
     },
-    .core_version = "1.24.0",
-    .engine_version = "1.66.0",
-    .gfx_version = "1.20.0",
+    .core_version = "3.0.0",
+    .engine_version = "5.2.0",
+    .gfx_version = "3.1.1",
     .labelle_version = "local:../../../labelle-cli",
     .assembler_version = "local:../../../labelle-assembler",
 }

@@ -14,9 +14,9 @@ const Texture = types.Texture;
 // Android NDK 27 sysroot — see Flying-Platform/flying-platform-labelle#450.
 // Macro-replacing `_Nonnull` / `_Nullable` to nothing makes the
 // preprocessor strip them before translate-c sees the declarations.
-pub const stbi = @cImport({
-    @cInclude("stb_shim.h");
-});
+// Zig 0.17 removed `@cImport`: `stb_c` is `src/stb_shim.h` translated in
+// the build graph (`addStbBindings` in build.zig).
+pub const stbi = @import("stb_c");
 
 /// CPU-decoded image owned by the caller's allocator. Field layout
 /// (`pixels: []u8`, `width: u32`, `height: u32`) mirrors labelle-gfx's
