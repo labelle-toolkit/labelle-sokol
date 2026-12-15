@@ -3,7 +3,7 @@
 const audio = @import("backend_audio");
 
 pub fn setup(_: anytype) void {
-    var samples = [_]i16{0} ** 960;
+    var samples: [960]i16 = @splat(0);
     const sound = audio.uploadSound(.{
         .samples = &samples,
         .channels = 2,

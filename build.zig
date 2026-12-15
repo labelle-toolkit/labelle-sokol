@@ -2,6 +2,36 @@ const std = @import("std");
 // SDL2 link + the one-line "SDL2 not found" failure (labelle-cli#471 S2).
 const sdl2_link = @import("sdl2_link.zig");
 const builtin = @import("builtin");
+// C header -> Zig bindings. Zig 0.17 removed `@cImport`; translate-c is the
+// `translate_c` package now (Aro-based), driven from the build graph.
+const Translator = @import("translate_c").Translator;
+
+/// `stb_c`: the stb_image + stb_truetype declarations (`src/stb_shim.h`)
+/// translated to Zig and wired onto `mod`, imported by `src/gfx/texture.zig`
+/// (and, through it, `src/gfx/font.zig`). This is what `@cImport` did in the
+/// source before Zig 0.17. The implementations stay the `stb_*_impl.c` TUs.
+///
+/// `@cImport` took its include paths from the module that contained it; a
+/// translate-c run does not, so the target's libc headers where Zig ships
+/// none (`system_includes`: the NDK sysroot on Android, the emscripten
+/// sysroot on wasm) are repeated here. Same shape as labelle-bgfx.
+fn addStbBindings(
+    b: *std.Build,
+    mod: *std.Build.Module,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    system_includes: []const std.Build.LazyPath,
+) void {
+    const t: Translator = .init(b.dependency("translate_c", .{}), .{
+        .name = "stb_c",
+        .c_source_file = b.path("src/stb_shim.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    t.addIncludePath(b.path("src"));
+    for (system_includes) |p| t.addSystemIncludePath(p);
+    mod.addImport("stb_c", t.mod);
+}
 
 /// True when `t` is a native desktop OS (matches the shared SDL source's
 /// comptime `is_desktop`): only there are the SDL `extern`s referenced and SDL
@@ -36,6 +66,27 @@ fn sdlLibPath(target_os: std.Target.Os.Tag, host_os: std.Target.Os.Tag) ?[]const
 fn targetUsesCoreGamepad(t: std.Target) bool {
     if (t.abi == .android or t.abi == .androideabi) return false;
     return t.os.tag == .linux;
+}
+
+/// `<sdk>/usr/include` of the iOS/tvOS SDK matching `t` (device or
+/// simulator), via `xcrun`. Null when Xcode or that SDK is unavailable; the
+/// translation then fails with a missing-header error naming the header.
+fn appleSdkIncludeDir(b: *std.Build, t: std.Target) ?std.Build.LazyPath {
+    const simulator = t.abi == .simulator;
+    const sdk_name: []const u8 = switch (t.os.tag) {
+        .ios => if (simulator) "iphonesimulator" else "iphoneos",
+        .tvos => if (simulator) "appletvsimulator" else "appletvos",
+        else => return null,
+    };
+    var code: u8 = undefined;
+    const stdout = b.runAllowFail(
+        &.{ "xcrun", "--sdk", sdk_name, "--show-sdk-path" },
+        &code,
+        .ignore,
+    ) catch return null;
+    const sdk = std.mem.trim(u8, stdout, &std.ascii.whitespace);
+    if (sdk.len == 0) return null;
+    return b.graph.cwdRelativePath(b.pathJoin(&.{ sdk, "usr", "include" }));
 }
 
 fn dirExists(path: []const u8) bool {
@@ -218,11 +269,31 @@ fn addBackendGraph(
     // setting it after the addCSourceFile calls caused emcc to bail
     // with `'stdio.h' file not found`. Mirrors sokol-zig's pattern
     // in `mod_sokol_clib`'s setup.
+    var stb_system_includes: []const std.Build.LazyPath = &.{};
     if (target.result.os.tag == .emscripten) {
         if (b.lazyDependency("emsdk", .{})) |emsdk_dep| {
-            gfx_mod.addSystemIncludePath(emsdk_dep.path("upstream/emscripten/cache/sysroot/include"));
+            const sysroot = emsdk_dep.path("upstream/emscripten/cache/sysroot/include");
+            gfx_mod.addSystemIncludePath(sysroot);
+            stb_system_includes = b.graph.arena.dupe(std.Build.LazyPath, &.{sysroot}) catch @panic("OOM");
+        }
+    } else if (is_android) {
+        // Bionic's headers for the `stb_c` translation (the module itself
+        // gets them from `addAndroidSysroot` at the end of this function).
+        const n = @import("labelle_android").resolveNdk(b, target, .{});
+        stb_system_includes = b.graph.arena.dupe(std.Build.LazyPath, &.{
+            b.graph.cwdRelativePath(n.inc_common),
+            b.graph.cwdRelativePath(n.inc_arch),
+        }) catch @panic("OOM");
+    } else if (target.result.os.tag == .ios or target.result.os.tag == .tvos) {
+        // Zig ships no iOS/tvOS libc headers. `@cImport` got them from the
+        // libc file backend.hook.zig sets on the game's exe, but that file is
+        // not visible to this translate-c run, so take the SDK's headers from
+        // `xcrun` directly (the same SDK the hook selects from the target).
+        if (appleSdkIncludeDir(b, target.result)) |inc| {
+            stb_system_includes = b.graph.arena.dupe(std.Build.LazyPath, &.{inc}) catch @panic("OOM");
         }
     }
+    addStbBindings(b, gfx_mod, target, optimize, stb_system_includes);
 
     gfx_mod.addCSourceFile(.{ .file = b.path("src/stb_image_impl.c"), .flags = &.{} });
     // Phase 4 font baker (labelle-engine#448). stb_truetype lives next

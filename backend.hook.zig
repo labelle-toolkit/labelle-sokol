@@ -275,11 +275,31 @@ pub fn libcTxt(
     sys_include_dir: []const u8,
     crt_dir: []const u8,
 ) ![]u8 {
+    // Zig 0.17: `gcc_dir` is now `cc_dir` and may not be empty on a Linux
+    // (incl. Android) target; the NDK keeps crtbegin/crtend in the per-API
+    // lib dir, i.e. `crt_dir`. Zig 0.17.1's parser also requires EVERY key,
+    // including the new `darwin_sdk_dir` (empty is fine off Darwin), or the
+    // compile fails with `missing field: darwin_sdk_dir`. Same body as
+    // labelle-bgfx's hook.
+    return libcBody(allocator, include_dir, sys_include_dir, crt_dir, crt_dir, "");
+}
+
+/// Every key Zig 0.17.1's `std.zig.LibCInstallation.parse` requires.
+fn libcBody(
+    allocator: std.mem.Allocator,
+    include_dir: []const u8,
+    sys_include_dir: []const u8,
+    crt_dir: []const u8,
+    cc_dir: []const u8,
+    darwin_sdk_dir: []const u8,
+) ![]u8 {
     return std.mem.concat(allocator, u8, &.{
         "include_dir=",     include_dir,           "\n",
         "sys_include_dir=", sys_include_dir,       "\n",
         "crt_dir=",         crt_dir,               "\n",
-        "msvc_lib_dir=\n",  "kernel32_lib_dir=\n", "gcc_dir=\n",
+        "cc_dir=",          cc_dir,                "\n",
+        "msvc_lib_dir=\n",  "kernel32_lib_dir=\n", "darwin_sdk_dir=",
+        darwin_sdk_dir,     "\n",
     });
 }
 
@@ -288,7 +308,18 @@ pub fn libcTxt(
 fn iosLibcTxt(b: *std.Build, sdk_path: []const u8) ![]u8 {
     const include_dir = b.pathJoin(&.{ sdk_path, "usr", "include" });
     const crt_dir = b.pathJoin(&.{ sdk_path, "usr", "lib" });
-    return libcTxt(b.allocator, include_dir, include_dir, crt_dir);
+    return iosLibcBody(b.allocator, include_dir, crt_dir, sdk_path);
+}
+
+/// PURE iOS libc.txt body. On a Darwin target Zig 0.17.1 requires a
+/// non-empty `darwin_sdk_dir` (the SDK root); `cc_dir` may stay empty.
+fn iosLibcBody(
+    allocator: std.mem.Allocator,
+    include_dir: []const u8,
+    crt_dir: []const u8,
+    sdk_path: []const u8,
+) ![]u8 {
+    return libcBody(allocator, include_dir, include_dir, crt_dir, "", sdk_path);
 }
 
 /// Detect the Android NDK sysroot. Mirrors the enum path's `header_android` so the
@@ -454,7 +485,7 @@ pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) *std.Build.Step.Install
     // "emcc" also hides the resolved path in the log.
     const emcc = std.Build.Step.Run.create(b, "emcc");
     emcc.addFileArg(emTool(b, options.emsdk, "emcc"));
-    if (options.optimize == .Debug) {
+    if (options.optimize == .debug) {
         emcc.addArgs(&.{ "-Og", "-sSAFE_HEAP=1", "-sSTACK_OVERFLOW_CHECK=1" });
     } else {
         // Non-Debug: optimize. Emscripten DEFAULTS assertions off (ASSERTIONS=0)
@@ -462,12 +493,12 @@ pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) *std.Build.Step.Install
         // build) requires setting -sASSERTIONS=1 EXPLICITLY — merely omitting
         // -sASSERTIONS=0 would still leave them off. ReleaseFast/ReleaseSmall
         // disable them for the fastest/smallest builds.
-        if (options.optimize == .ReleaseSafe) {
+        if (options.optimize == .safe) {
             emcc.addArg("-sASSERTIONS=1");
         } else {
             emcc.addArg("-sASSERTIONS=0");
         }
-        if (options.optimize == .ReleaseSmall) {
+        if (options.optimize == .small) {
             emcc.addArg("-Oz");
         } else {
             emcc.addArg("-O3");
@@ -699,7 +730,7 @@ test "requireAndroidSdk: present value is returned; null is a hard error (no 34 
         .root_module = undefined,
         .root_artifact = undefined,
         .target = undefined,
-        .optimize = .Debug,
+        .optimize = .debug,
         .platform = .android,
         .ios_sdk_path = null,
         .android_target_sdk = 30,
@@ -723,11 +754,56 @@ test "libcTxt: body points the compiler at the NDK sysroot (matches the enum blo
         "include_dir=/ndk/sysroot/usr/include\n" ++
             "sys_include_dir=/ndk/sysroot/usr/include/aarch64-linux-android\n" ++
             "crt_dir=/ndk/sysroot/usr/lib/aarch64-linux-android/34\n" ++
+            "cc_dir=/ndk/sysroot/usr/lib/aarch64-linux-android/34\n" ++
             "msvc_lib_dir=\n" ++
             "kernel32_lib_dir=\n" ++
-            "gcc_dir=\n",
+            "darwin_sdk_dir=\n",
         out,
     );
+}
+
+/// Parse `body` with this Zig's own libc.txt parser for `query`: the compiler
+/// reads the file only when an Android/iOS cross build compiles, which no host
+/// test reaches, so a key the parser starts requiring would otherwise only
+/// surface in CI (0.17.1 added `darwin_sdk_dir` and made `cc_dir` mandatory on
+/// Linux).
+fn parseLibc(body: []const u8, query: std.Target.Query) !std.zig.LibCInstallation {
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "libc.txt", .data = body });
+    const path = try tmp.dir.realPathFileAlloc(io, "libc.txt", testing.allocator);
+    defer testing.allocator.free(path);
+    const target = try std.zig.system.resolveTargetQuery(io, query);
+    return std.zig.LibCInstallation.parse(testing.allocator, io, path, &target);
+}
+
+test "libcTxt: body parses with this Zig's libc.txt parser for Android" {
+    const body = try libcTxt(
+        testing.allocator,
+        "/ndk/usr/include",
+        "/ndk/usr/include/aarch64-linux-android",
+        "/ndk/usr/lib/aarch64-linux-android/34",
+    );
+    defer testing.allocator.free(body);
+    for ([_]std.Target.Cpu.Arch{ .aarch64, .x86_64 }) |arch| {
+        var lci = try parseLibc(body, .{ .cpu_arch = arch, .os_tag = .linux, .abi = .android });
+        defer lci.deinit(testing.allocator);
+        try testing.expectEqualStrings("/ndk/usr/lib/aarch64-linux-android/34", lci.crt_dir.?);
+        try testing.expectEqualStrings("/ndk/usr/lib/aarch64-linux-android/34", lci.cc_dir.?);
+    }
+}
+
+test "iosLibcBody: body parses with this Zig's libc.txt parser for iOS (device + simulator)" {
+    const sdk = "/Xcode/iPhoneOS.sdk";
+    const body = try iosLibcBody(testing.allocator, sdk ++ "/usr/include", sdk ++ "/usr/lib", sdk);
+    defer testing.allocator.free(body);
+    for ([_]std.Target.Abi{ .none, .simulator }) |abi| {
+        var lci = try parseLibc(body, .{ .cpu_arch = .aarch64, .os_tag = .ios, .abi = abi });
+        defer lci.deinit(testing.allocator);
+        try testing.expectEqualStrings(sdk, lci.darwin_sdk_dir.?);
+        try testing.expectEqualStrings(sdk ++ "/usr/include", lci.sys_include_dir.?);
+    }
 }
 
 test "HOOK_ABI_VERSION is 2 (matches manifest_v2)" {
@@ -859,7 +935,7 @@ test "requireIosSdk: present path is returned; null is a hard error (no silent s
         .root_module = undefined,
         .root_artifact = undefined,
         .target = undefined,
-        .optimize = .Debug,
+        .optimize = .debug,
         .platform = .ios,
         .ios_sdk_path = "/Xcode/iPhoneSimulator.sdk",
         .android_target_sdk = null,

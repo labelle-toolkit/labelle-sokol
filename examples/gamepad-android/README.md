@@ -39,13 +39,13 @@ engine hotplug events. None of that is backend-specific.
 
 ## Build and run through the Android provider
 
-Use labelle-cli >= 2.0.0 with Zig 0.16.0. This example pins the `android`
-plugin at v0.2.0; packaging settings live in `providers/android.json`.
+Use labelle-cli >= 5.3.0 with Zig 0.17.1. This example pins the `android`
+plugin at v0.8.0; packaging settings live in `providers/android.json`.
 
 ```sh
 labelle android doctor
 labelle providers resolve
-# Review the Android 0.2.0 pin printed above.
+# Review the Android 0.8.0 pin printed above.
 labelle providers resolve --accept
 labelle run --platform=android --optimize=ReleaseFast
 # APK: .labelle/sokol_android/zig-out/apk/game.apk
@@ -77,7 +77,7 @@ the bars. Connect/disconnect updates the list live.
   "sokol", .repo = "local:../.." }`) so the example builds against the
   labelle-sokol code it ships beside (the backend-agnosticism goal,
   assembler#520). `core`/`engine`/`gfx` are released pins; the `imgui` plugin
-  comes from the published `labelle-imgui` (0.10.0), whose `gui.labelle`
+  comes from the published `labelle-imgui` (0.19.0), whose `gui.labelle`
   declares the sokol bridge — the same bridge Flying Platform ships.
 - The sokol backend and labelle-imgui's sokol bridge share one sokol fork pin,
   so only one `sokol_clib` is built (mismatched pins previously caused

@@ -34,9 +34,9 @@
     .android = .{
         .target_sdk_version = 34,
     },
-    .core_version = "1.24.0",
-    .engine_version = "1.66.0",
-    .gfx_version = "1.20.0",
+    .core_version = "3.0.0",
+    .engine_version = "5.2.0",
+    .gfx_version = "3.1.1",
     .labelle_version = "local:../../../labelle-cli",
     .assembler_version = "local:../../../labelle-assembler",
 }

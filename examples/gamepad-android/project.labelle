@@ -37,8 +37,11 @@
     // (NDK sysroot + PIC) support — the same bridge Flying Platform ships.
     .gui = .{ .plugin = "imgui" },
     .plugins = .{
-        .{ .name = "android", .repo = "github.com/labelle-toolkit/labelle-android", .version = "0.2.0" },
-        .{ .name = "imgui", .repo = "github.com/labelle-toolkit/labelle-imgui", .version = "0.10.0" },
+        .{ .name = "android", .repo = "github.com/labelle-toolkit/labelle-android", .version = "0.8.0" },
+        // 0.19.0: the first labelle-imgui release whose sokol bridge pins
+        // sokol-zig ae964ee, the same commit as this repo (LOCKSTEP, see
+        // build.zig.zon; labelle-imgui#65). Zig 0.17.1 needs it.
+        .{ .name = "imgui", .repo = "github.com/labelle-toolkit/labelle-imgui", .version = "0.19.0" },
     },
     .layers = .{
         .{ .name = "background", .order = 0, .space = .screen },
@@ -46,8 +49,8 @@
         .{ .name = "ui", .order = 2, .space = .screen },
     },
     .provider_config = .{ .{ .package = "android", .file = "providers/android.json" } },
-    .core_version = "2.1.0",
-    .engine_version = "3.4.1",
-    .gfx_version = "2.2.0",
-    .assembler_version = "0.116.1",
+    .core_version = "3.0.0",
+    .engine_version = "5.2.0",
+    .gfx_version = "3.1.1",
+    .assembler_version = "0.134.0",
 }

@@ -26,12 +26,12 @@ pub fn drawGui(game: anytype) void {
     Gui.separator();
 
     var fps_buf: [64]u8 = undefined;
-    Gui.label(std.fmt.bufPrintZ(&fps_buf, "frame: {d}", .{frame_counter}) catch "frame: ?");
+    Gui.label(std.mem.printSentinel(&fps_buf, "frame: {d}", .{frame_counter}, 0) catch "frame: ?");
 
     if (Gui.button("Click me")) click_count += 1;
     Gui.sameLine();
     var click_buf: [32]u8 = undefined;
-    Gui.label(std.fmt.bufPrintZ(&click_buf, "clicks: {d}", .{click_count}) catch "clicks: ?");
+    Gui.label(std.mem.printSentinel(&click_buf, "clicks: {d}", .{click_count}, 0) catch "clicks: ?");
 
     Gui.spacing();
     _ = Gui.sliderFloat("slider", &slider_value, 0, 1);

@@ -98,7 +98,7 @@ const RenderTarget = struct {
 };
 
 const MAX_TARGETS = 64;
-var targets: [MAX_TARGETS]RenderTarget = [_]RenderTarget{.{}} ** MAX_TARGETS;
+var targets: [MAX_TARGETS]RenderTarget = @splat(.{});
 var target_count: u32 = 0;
 
 fn validId(id: RenderTargetId) bool {

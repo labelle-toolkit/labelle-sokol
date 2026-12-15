@@ -33,7 +33,7 @@ const std = @import("std");
 /// allocation strategy (matches the existing `allocator` param threaded
 /// through `writeBmp` / `writeBmpFromBgra`).
 fn writeBytesViaLibc(allocator: std.mem.Allocator, path: []const u8, data: []const u8) !void {
-    const path_z = try allocator.dupeZ(u8, path);
+    const path_z = try allocator.dupeSentinel(u8, path, 0);
     defer allocator.free(path_z);
     const fp = std.c.fopen(path_z.ptr, "wb") orelse return error.FileWriteFailed;
     defer _ = std.c.fclose(fp);
